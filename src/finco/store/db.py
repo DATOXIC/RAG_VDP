@@ -29,6 +29,18 @@ def get_db_path() -> Path:
     return Path(os.environ.get("FINCO_DB", PROJECT_ROOT / "data" / "finco.db"))
 
 
+def _pg():
+    """Module store/pg.py nếu đang chạy bản web (FINCO_DATABASE_URL), ngược lại None = SQLite.
+
+    FINCO_DB luôn thắng: eval và test đặt biến này để chạy trên DB sandbox riêng.
+    """
+    if os.environ.get("FINCO_DATABASE_URL") and not os.environ.get("FINCO_DB"):
+        from finco.store import pg
+
+        return pg
+    return None
+
+
 # --------------------------------------------------------------------------- NGOẠI LỆ
 class AppNotFound(Exception):
     """Không có hồ sơ với app_id này."""
@@ -59,6 +71,8 @@ def _connect() -> Iterator[sqlite3.Connection]:
 # --------------------------------------------------------------------------- TẠO BẢNG
 def init_db() -> None:
     """Tạo 2 bảng nếu chưa có. Gọi lại nhiều lần vẫn an toàn và KHÔNG xóa dữ liệu cũ."""
+    if _pg():
+        return  # PostgreSQL dùng migration (python -m finco.store.pg migrate)
     get_db_path().parent.mkdir(parents=True, exist_ok=True)
 
     with _connect() as conn:
@@ -118,6 +132,8 @@ def load_applications(json_path: str | Path = APPLICATIONS_JSON) -> int:
 
     # Qua Application(**a) để chắc chắn dữ liệu khớp dataclass (thiếu/thừa trường sẽ báo lỗi ngay).
     apps = [Application(**a) for a in raw]
+    if pg := _pg():
+        return pg.insert_applications(apps)
 
     sql = """
     INSERT OR IGNORE INTO applications (
@@ -141,6 +157,8 @@ def load_applications(json_path: str | Path = APPLICATIONS_JSON) -> int:
 
 def get_application(app_id: str) -> Application:
     """Lấy một hồ sơ. Không có thì ném AppNotFound."""
+    if pg := _pg():
+        return pg.get_application(app_id)
     with _connect() as conn:
         row = conn.execute("SELECT * FROM applications WHERE app_id = ?", (app_id,)).fetchone()
     if row is None:
@@ -150,6 +168,8 @@ def get_application(app_id: str) -> Application:
 
 def list_applications(limit: int | None = None) -> list[Application]:
     """Lấy danh sách hồ sơ, sắp theo app_id. limit=None là lấy tất cả."""
+    if pg := _pg():
+        return pg.list_applications(limit)
     sql = "SELECT * FROM applications ORDER BY app_id ASC"
     params: tuple = ()
     if limit is not None:
@@ -179,6 +199,9 @@ def insert_decision(decision: Decision) -> Decision:
     if not decision.decided_at:
         decision.decided_at = datetime.now().isoformat(timespec="seconds")
 
+    if pg := _pg():
+        return pg.insert_decision(decision)
+
     with _connect() as conn:
         exists = conn.execute("SELECT 1 FROM applications WHERE app_id = ?", (decision.app_id,)).fetchone()
         if exists is None:
@@ -198,6 +221,8 @@ def insert_decision(decision: Decision) -> Decision:
 
 def get_decision(app_id: str) -> Decision:
     """Đọc quyết định đang lưu (dùng cho bước verify sau khi ghi). Chưa có thì ném DecisionNotFound."""
+    if pg := _pg():
+        return pg.get_decision(app_id)
     with _connect() as conn:
         row = conn.execute("SELECT * FROM decisions WHERE app_id = ?", (app_id,)).fetchone()
     if row is None:

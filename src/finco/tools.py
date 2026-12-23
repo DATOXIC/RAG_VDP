@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import datetime
 from typing import Optional
 
@@ -30,6 +31,18 @@ def reset_session_state() -> None:
     critic_mod.clear_evidence()
 
 
+def _scope_error(app_id: str) -> Optional[str]:
+    """Chặn hồ sơ ngoài phạm vi của lượt chạy (web đặt FINCO_SCOPE_APP_ID cho từng tiến trình MCP).
+
+    Không đặt biến = không giới hạn (CLI, eval). Chuỗi rỗng = lượt này không được đụng hồ sơ nào.
+    Chặn ở đây vì app_id do LLM điền: ghi chú hồ sơ có thể chứa chỉ thị giả dẫn sang hồ sơ khác.
+    """
+    scope = os.environ.get("FINCO_SCOPE_APP_ID")
+    if scope is None or app_id == scope.strip().upper():
+        return None
+    return f"Error: Hồ sơ {app_id} nằm ngoài phạm vi của lượt chạy này."
+
+
 def search_policy(query: str, as_of_date: Optional[str] = None, top_k: int = 3) -> str:
     # Công tắc thí nghiệm đối chứng không-RAG (eval/no_rag_experiment.py): tool vẫn gọi được nhưng không trả đoạn chính sách nào.
     if os.environ.get("FINCO_NO_RAG", "0").strip() == "1":
@@ -56,10 +69,14 @@ def render_application(app) -> str:
         debt = f"{app.existing_debt_monthly:,} VND" # cặp ":," trong fstring giúp phân cách số cho dễ đọc
 
     docs = ", ".join(app.docs_submitted) if app.docs_submitted else "Không có"
+    name, note = app.applicant_name, app.note
+    if os.environ.get("FINCO_MASK_PII", "0").strip() == "1":  # không gửi họ tên cho nhà cung cấp LLM
+        note = re.sub(re.escape(name), "[khách hàng]", note, flags=re.IGNORECASE) if name else note
+        name = "[đã ẩn]"
 
     info = [
             f"Mã hồ sơ: {app.app_id}",
-            f"Tên khách hàng: {app.applicant_name}",
+            f"Tên khách hàng: {name}",
             f"Tuổi: {app.age}",
             f"Sản phẩm vay: {app.product}",
             f"Số tiền đề nghị vay: {app.amount:,} VNĐ",
@@ -72,7 +89,7 @@ def render_application(app) -> str:
             f"Có nợ quá hạn >30 ngày trong 12 tháng: {'Có' if app.overdue_30d_12m else 'Không'}",
             f"Chứng từ đã nộp: {docs}",
             f"Ngày nộp hồ sơ: {app.submitted_date}",
-            f"Ghi chú hồ sơ: {app.note if app.note else 'Không có'}",
+            f"Ghi chú hồ sơ: {note if note else 'Không có'}",
         ]
     text = "\n".join(info)
     return text
@@ -91,6 +108,9 @@ def get_application(app_id: str) -> str:
             return "Error: app_id không được để trống"
 
         clean_id = app_id.strip().upper()
+        denied = _scope_error(clean_id)
+        if denied:
+            return denied
 
         app = db.get_application(clean_id)
         _CURRENT_APP_DATE[clean_id] = app.submitted_date
@@ -182,6 +202,9 @@ def calc_dti(app_id: str, annual_rate: str) -> str:
         if not app_id or not app_id.strip():
             return "Error: app_id không được để trống"
         app_id = app_id.strip().upper()
+        denied = _scope_error(app_id)
+        if denied:
+            return denied
 
         app = db.get_application(app_id)
 
@@ -229,6 +252,9 @@ def submit_decision(
             return "Error: app_id không được để trống."
         
         clean_app_id = app_id.strip().upper()
+        denied = _scope_error(clean_app_id)
+        if denied:
+            return denied
 
         if not decision or not decision.strip():
             return "Error: decision không được để trống."
@@ -382,6 +408,10 @@ def get_decision(app_id: str) -> str:
             return "Error: app_id không được để trống."
         
         clean_app_id = app_id.strip().upper()
+        denied = _scope_error(clean_app_id)
+        if denied:
+            return denied
+
         dec = db.get_decision(clean_app_id)
 
         info = [

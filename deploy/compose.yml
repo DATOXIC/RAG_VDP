@@ -1,0 +1,58 @@
+# Chạy trên EC2. deploy.sh tạo file .env (WEB_IMAGE, EMBED_IMAGE, cấu hình và khóa) rồi gọi compose.
+name: finco
+
+x-logging: &logging
+  driver: awslogs
+  options:
+    awslogs-region: ${AWS_REGION}
+    awslogs-group: ${LOG_GROUP}
+    tag: "{{.Name}}"
+
+x-web: &web
+  image: ${WEB_IMAGE}
+  env_file: .env
+  restart: unless-stopped
+  logging: *logging
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  embed:
+    image: ${EMBED_IMAGE}
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 5g
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8100/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  api:
+    <<: *web
+    command: ["uvicorn", "finco.web.api:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    ports: ["80:8000"]
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    <<: *web
+    command: ["python", "-m", "finco.web.worker"]
+    mem_limit: 1500m
+    stop_grace_period: 2m # chạy nốt lượt dở; quá giờ thì lượt đó được nhận lại sau khi lease hết hạn
+    depends_on:
+      embed: { condition: service_healthy }
+
+  migrate:
+    <<: *web
+    profiles: [tools]
+    restart: "no"
+    command: ["sh", "-c", "python -m finco.store.pg migrate && python -m finco.store.pg seed"]

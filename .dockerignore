@@ -1,0 +1,9 @@
+*
+!src
+!prompts
+!data/applications.json
+!data/policies
+!data/index
+!requirements-web.txt
+!requirements-embed.txt
+**/__pycache__

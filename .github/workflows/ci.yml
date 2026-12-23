@@ -1,0 +1,83 @@
+name: CI
+on:
+  push: { branches: [main, nang-cap-web] }
+  pull_request:
+permissions: { contents: read }
+concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
+
+jobs:
+  core:
+    name: Test lõi (agent, RAG, MCP)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13", cache: pip }
+      - run: pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements.txt
+      - uses: actions/cache@v5
+        with: { path: ~/.cache/huggingface, key: bge-m3-5617a9f6 }
+      - run: python run.py setup
+      - run: python scripts/run_tests.py -j 2
+      - run: python run.py retrieval-eval
+
+  web-api:
+    name: Test API và worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: test }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13", cache: pip }
+      - run: pip install -r requirements-web-dev.txt
+      - run: pytest -q tests/web
+        env: { TEST_DATABASE_URL: "postgresql://postgres:test@localhost:5432/postgres" }
+
+  frontend:
+    name: Giao diện
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: "24", cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+
+  images:
+    name: Build image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build --target web -t finco-web .
+      - run: docker build --target embed -t finco-embed .
+      - name: Dịch vụ embedding chạy được khi không có mạng
+        run: |
+          docker run -d --name embed --network none finco-embed
+          for i in $(seq 60); do
+            docker exec embed python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8100/health', timeout=2)" 2>/dev/null && exit 0
+            sleep 2
+          done
+          docker logs embed; exit 1
+
+  terraform:
+    name: Terraform
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults: { run: { working-directory: infra } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate

@@ -17,9 +17,9 @@ from mcp import Client, StdioServerParameters
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def get_default_server_params() -> StdioServerParameters:
-    """Tham số kết nối tới FinCo MCP Server."""
-    env = dict(os.environ)
+def get_default_server_params(extra_env: dict[str, str] | None = None) -> StdioServerParameters:
+    """Tham số kết nối tới FinCo MCP Server. extra_env chỉ áp cho tiến trình server này."""
+    env = {**os.environ, **(extra_env or {})}
     env["PYTHONPATH"] = f"{REPO_ROOT / 'src'}{os.pathsep}{REPO_ROOT}"
     # Windows: stderr của server mặc định là cp1252 nên log tiếng Việt thành "đ...".
     env["PYTHONUTF8"] = "1"
