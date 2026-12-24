@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from finco.llm import DEFAULT_MODEL, ChatTurn, call_llm_tools, load_prompt, merge_usage
+from finco.llm import DEFAULT_MODEL, ChatTurn, ToolCall, call_llm_tools, load_prompt, merge_usage
 from finco.mcp_client import Client, get_default_server_params, to_openai_tools
 from finco.submission import AgentSubmission, submission_from_trace
 from finco.types import LogLine, Usage
@@ -22,6 +22,7 @@ LOGS_DIR = Path(__file__).resolve().parents[2] / "logs"
 MAX_STEPS = int(os.getenv("FINCO_MAX_STEPS", "15"))  # số lần gọi LLM tối đa mỗi lượt (quy trình dài nhất ~9, +3 cho vòng Critic); model yếu hay lặp nên có thể nâng
 WRITE_TOOL = "submit_decision"
 VERIFY_TOOL = "get_decision"
+SEARCH_TOOL = "search_policy"
 ANSWER_TOOL = "__answer__"  # dòng log cuối mỗi câu: câu trả lời + usage (kể cả câu không gọi tool)
 
 LlmFn = Callable[[list[dict[str, Any]], list[dict[str, Any]], str], ChatTurn]
@@ -123,6 +124,18 @@ def is_underwrite_intent(app_id: Optional[str], question: Optional[str]) -> bool
 
     # 4. Các câu hỏi còn lại (dù có mã APP-xxx nhưng chỉ hỏi thông tin lẻ, hoặc tra cứu T01, S01, V01, N01): Đều là QA
     return False
+
+
+_GREETING = re.compile(r"\W*(xin chào|chào|hello|hi|hey|alo|cảm ơn|cám ơn|thanks?|thank you|ok|oke|tạm biệt|bye)(\W+(bạn|anh|chị|em|ad|nhiều|nhé|nha|ạ|there))*\W*", re.IGNORECASE)
+_NO_INFO = re.compile(r"không có thông tin|không tìm thấy|đã tra cứu", re.IGNORECASE)
+
+
+def needs_search(question: str, answer: str, trace: list[LogLine]) -> bool:
+    """Câu hỏi đáp sắp được trả lời mà chưa có căn cứ: chưa gọi tool nào, hoặc nói không có thông tin khi chưa tra cứu."""
+    searched = any(line.tool == SEARCH_TOOL and not line.result.startswith("Error:") for line in trace)
+    if searched or _GREETING.fullmatch(question.strip()):
+        return False
+    return not trace or bool(_NO_INFO.search(answer))
 
 
 class Agent:
@@ -293,6 +306,7 @@ class Agent:
 
 
                 # 2. Vòng lặp ReAct
+                forced_search = False
                 for step in range(1, self.max_steps + 1):
 
                     try:
@@ -323,7 +337,16 @@ class Agent:
                                 })
                                 continue
 
-                        
+                        # Model trả lời chính sách mà chưa tra cứu: bỏ câu trả lời đó, mã tự tra rồi để model trả lời lại.
+                        if (not is_underwrite and not forced_search and turn.content and step < self.max_steps
+                                and needs_search(query, turn.content, result.trace)):
+                            forced_search = True
+                            tc = ToolCall(id=f"auto_search_{step}", name=SEARCH_TOOL, arguments=json.dumps({"query": query}, ensure_ascii=False))
+                            messages.append(ChatTurn(content="", tool_calls=[tc]).to_assistant_message())
+                            output = await self._run_tool(mcp, tc.name, tc.args, step, result)
+                            messages.append({"role": "tool", "tool_call_id": tc.id, "content": output})
+                            continue
+
                         result.final_answer = turn.content
                         
                         # if is is_underwrite and result.final_answer and not bool(re.search(r"CP-\d+",result.final_answer)):

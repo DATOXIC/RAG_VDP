@@ -24,9 +24,9 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from eval.sandbox_db import isolated_db_sandbox  # noqa: E402
 from eval.verifier import load_trace, submission_from_trace  # noqa: E402
-from finco.agent import ANSWER_TOOL, Agent  # noqa: E402
+from finco.agent import ANSWER_TOOL, Agent, needs_search  # noqa: E402
 from finco.llm import ChatTurn, ToolCall  # noqa: E402
-from finco.types import Usage  # noqa: E402
+from finco.types import LogLine, Usage  # noqa: E402
 
 APP = "APP-003"  # DTI 63,04% ở lãi 17% -> reject DTI_EXCEEDED (đáp án chuẩn)
 _ids = iter(range(10_000))
@@ -201,8 +201,8 @@ class TestReadBack(AgentTestBase):
 
     def test_qa_mode_needs_no_decision(self):
         result, _ = self.run_agent(
-            turn(content="Không có thông tin này trong tài liệu chính sách của FinCo."),
-            app_id="Q", question="Vay mua ô tô lãi bao nhiêu?",
+            turn(content="Xin chào, tôi có thể giúp gì?"),
+            app_id="Q", question="Xin chào",
         )
         self.assertTrue(result.success)
         self.assertEqual(result.trace, [])
@@ -297,6 +297,7 @@ class TestIntentRoutingAndToolMasking(AgentTestBase):
     def test_qa_masks_submit_and_verify_tools(self):
         # Khi là câu hỏi QA, LLM không được nhìn thấy submit_decision và get_decision
         result, llm = self.run_agent(
+            turn(call("search_policy", query="chứng từ bắt buộc")),
             turn(content="Chứng từ gồm CCCD và HĐLĐ."),
             app_id="Q",
             question="Chứng từ bắt buộc là gì?"
@@ -326,6 +327,36 @@ class TestIntentRoutingAndToolMasking(AgentTestBase):
         self.assertEqual(result.final_answer, "DTI khoảng 24.6%.")
         self.assertEqual(result.tool_calls, ["calc_dti"])
         self.assertNotIn("submit_decision", result.tool_calls)
+
+    def test_qa_answer_without_search_is_redone_after_a_real_search(self):
+        # Model nói "đã tra cứu" mà chưa gọi search_policy: mã tự tra bằng chính câu hỏi rồi mới nhận câu trả lời.
+        question = "FinCo có cho vay mua ô tô không?"
+        result, llm = self.run_agent(
+            turn(content="Không có thông tin này trong tài liệu chính sách của FinCo. Tôi đã tra cứu."),
+            turn(content="Không có thông tin này. Đã xem CP-01."),
+            app_id="Q", question=question)
+        self.assertEqual(result.tool_calls, ["search_policy"])
+        self.assertEqual(result.trace[0].args, {"query": question})
+        self.assertEqual(result.final_answer, "Không có thông tin này. Đã xem CP-01.")
+        self.assertEqual([m["role"] for m in llm.seen[1]], ["system", "user", "assistant", "tool"])
+        self.assertIn("CP-", llm.seen[1][-1]["content"])
+
+    def test_needs_search(self):
+        def line(tool, result="ok"):
+            return LogLine(ts="", run_id="", question_id="", step=1, tool=tool, args={}, result=result, usage=Usage(0, 0, 0, 0))
+
+        no_info = "Không có thông tin này trong tài liệu chính sách của FinCo."
+        self.assertTrue(needs_search("Tuổi được vay?", "Từ 22 đến 58.", []))
+        self.assertTrue(needs_search("Hôm nay thứ mấy", no_info, []))
+        self.assertTrue(needs_search("Tuổi được vay?", no_info, [line("search_policy", "Error: hỏng")]))
+        self.assertTrue(needs_search("APP-001 có cần bảo lãnh?", no_info, [line("get_application")]))
+        self.assertFalse(needs_search("Tuổi được vay?", no_info, [line("search_policy")]))
+        self.assertFalse(needs_search("APP-009?", "Hồ sơ ngoài phạm vi.", [line("get_application", "Error: ngoài phạm vi")]))
+        self.assertFalse(needs_search("DTI của APP-001?", "24,62%", [line("calc_dti")]))
+        for greeting in ("hello", "Xin chào!", "chào bạn", "cảm ơn bạn nhé"):
+            self.assertFalse(needs_search(greeting, "Chào bạn.", []), greeting)
+        self.assertTrue(needs_search("Chào bạn, lãi suất vay 24 tháng là bao nhiêu?", "15,5%", []))
+        self.assertTrue(needs_search("hi, DTI tối đa?", "45%", []))
 
     def test_underwrite_provides_all_tools(self):
         # Khi thẩm định hồ sơ, cung cấp đầy đủ cả 5 tools và dùng underwrite_prompt
