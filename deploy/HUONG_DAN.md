@@ -140,6 +140,8 @@ terraform -chdir=infra apply
 
 AWS gửi một email xác nhận nhận cảnh báo; bấm link trong đó.
 
+Nếu báo `InsufficientDBInstanceCapacity`, thêm `db_instance_class = "db.t3.micro"` vào `infra/terraform.tfvars` rồi chạy lại.
+
 File `infra/terraform.tfstate` chứa thông tin nhạy cảm và là thứ duy nhất nối Terraform với hạ tầng. Không commit, không xóa, và giữ một bản sao an toàn.
 
 Không phải tạo khóa LLM: máy chủ gọi mô hình bằng quyền IAM của chính nó. Đưa ứng dụng lên (script chỉ đưa những gì đã commit):

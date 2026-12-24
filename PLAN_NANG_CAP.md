@@ -2,7 +2,7 @@
 
 > Lập ngày 24/12/2026. Mã của M0 và M1 đã có ở nhánh `nang-cap-web` (commit `f926b91`), chưa đưa lên AWS.
 >
-> **Thay đổi ngày 24/12/2026:** đổi mô hình AI từ `gpt-oss-120b` trên Groq sang **`gpt-oss-120b` trên Amazon Bedrock**. GPT-5.6 Luna không gọi được trên tài khoản này; Qwen3 235B duyệt sai hồ sơ. Lý do và điều kiện chốt nằm ở mục 5 và mốc M1a. **`gpt-oss-120b` thiếu một ca so với điều kiện chốt; mức 33/37 được chấp nhận cho bản demo dùng dữ liệu giả**. Chưa triển khai.
+> **Thay đổi ngày 24/12/2026:** đổi mô hình AI từ `gpt-oss-120b` trên Groq sang **`gpt-oss-120b` trên Amazon Bedrock**. GPT-5.6 Luna không gọi được trên tài khoản này; Qwen3 235B duyệt sai hồ sơ. Lý do và điều kiện chốt nằm ở mục 5 và mốc M1a. **`gpt-oss-120b` thiếu một ca so với điều kiện chốt; mức 33/37 được chấp nhận cho bản demo dùng dữ liệu giả**. **Đã triển khai lên AWS ngày 24/12/2026**, chờ thử bằng tài khoản đăng nhập thật (mốc M1).
 >
 > **Tài khoản thực tế (24/12/2026):** kiểu project mới của AWS, gói miễn phí, 120 USD credit (100 ban đầu, thêm 20 nhờ đặt cảnh báo ngân sách), hạn 23/06/2027. AWS khóa vùng ở Mumbai (`ap-south-1`), nên mọi chỗ ghi Singapore cho hạ tầng được đổi sang Mumbai.
 >
@@ -321,9 +321,10 @@ Một vai trò chuyên viên, dữ liệu mẫu, đi hết luồng từ web tớ
 - [x] Bỏ phụ thuộc của `src/finco/agent.py` vào `eval.verifier`.
 - [x] Khóa lượt chạy vào một hồ sơ; bỏ họ tên khỏi nội dung gửi LLM.
 - [x] Lớp dữ liệu PostgreSQL, migration, nạp 21 hồ sơ mẫu.
-- [ ] FastAPI, worker SQS, đăng nhập Cognito. *(Mã đã xong; SQS và Cognito chờ thử trên AWS.)*
+- [ ] FastAPI, worker SQS, đăng nhập Cognito. *(Đang chạy trên AWS; trang đăng nhập mở được. Chờ thử đăng nhập và một lượt chạy qua SQS.)*
 - [ ] Web: đăng nhập, danh sách, chi tiết, chạy AI và xem từng bước, hỏi đáp. *(Đã chạy ở máy; phần đăng nhập chờ thử với Cognito.)*
-- [ ] Terraform: mạng, EC2, RDS, S3, CloudFront, SQS, Cognito, ECR, Parameter Store. *(Đã viết, mới kiểm tra cú pháp; chờ `terraform validate` và `apply`.)*
+- [x] Terraform: mạng, EC2, RDS, S3, CloudFront, SQS, Cognito, ECR, Parameter Store. *(Đã tạo 58 tài nguyên. `db.t4g.micro` hết chỗ ở Mumbai nên dùng `db.t3.micro`.)*
+- [x] Đưa ứng dụng lên máy chủ. *(Lần đầu worker sập vì thiếu `httpx`; đã sửa và thêm healthcheck. AI trả lời đúng hai câu hỏi thử, mỗi câu dưới 5 giây.)*
 
 **Xong khi:**
 - Từ điện thoại dùng 4G: `APP-014` ra `approve`, `APP-015` ra `reject`, câu hỏi vay mua ô tô bị từ chối.
@@ -376,19 +377,19 @@ Một vai trò chuyên viên, dữ liệu mẫu, đi hết luồng từ web tớ
 
 ## 11. Chi phí ước tính
 
-Ước tính theo giá Singapore và t3.large, chạy 24/7, một môi trường. Thực tế chạy ở **Mumbai với `m7i-flex.large`**, chưa tra lại giá:
+Tính cho Mumbai, chạy 24/7, một môi trường. Giá EC2 và RDS lấy từ AWS Price List ngày 24/12/2026:
 
 | Khoản | USD/tháng |
 |---|---|
-| EC2 t3.large (0,1056/giờ) | ~77 |
-| RDS db.t4g.micro (~0,025/giờ) | ~18 |
+| EC2 m7i-flex.large (0,10075/giờ) | ~74 |
+| RDS db.t3.micro (0,026/giờ) | ~19 |
 | Ổ đĩa EC2, ổ đĩa RDS, IP tĩnh | ~11 |
 | S3, CloudFront, SQS, CloudWatch, ECR | ~2–5 |
 | Cognito (miễn phí 10.000 người dùng/tháng) | 0 |
 | **Tổng AWS** | **~110** |
 | `gpt-oss-120b`, 1.000 lượt thẩm định | ~6 |
 
-- EC2 và RDS lấy từ trang tổng hợp giá; ổ đĩa, IP và dịch vụ nhỏ là ước lượng. Kiểm tra lại bằng AWS Pricing Calculator trước khi tạo.
+- Ổ đĩa, IP và dịch vụ nhỏ là ước lượng; đối chiếu lại với Billing sau vài ngày chạy.
 - Tiền AI tính theo 42 lượt thẩm định đã đo: trung bình 26.400 token vào và 1.860 token ra mỗi lượt.
 - Chạy bộ 37 ca một lần tốn khoảng 0,17 USD.
 - **Tiết kiệm nhất:** ở M1 và M2 chỉ bật EC2, RDS khi làm việc hoặc demo. Lưu ý RDS tự bật lại sau 7 ngày. Staging dùng xong thì xóa bằng Terraform.
