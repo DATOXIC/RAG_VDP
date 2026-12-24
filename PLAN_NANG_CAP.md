@@ -337,7 +337,7 @@ Một vai trò chuyên viên, dữ liệu mẫu, đi hết luồng từ web tớ
 - `APP-002` và `APP-003` chạy cùng lúc: đúng cả hai, mỗi lượt chỉ đọc hồ sơ của mình.
 - Giết worker khi `APP-003` và `APP-006` đang chạy dở: cả hai tự chạy lại (lần 2) và ra đúng kết quả sau 139 giây. Khởi động lại EC2: web phục vụ lại sau 32 giây. Hai việc này được thử riêng.
 - Mô hình đang chạy: `gpt-oss-120b`.
-- **Lỗi còn lại:** ở hai câu hỏi, AI viết "Tôi đã tra cứu" khi chưa gọi `search_policy` lần nào. Câu trả lời đúng nhưng lời khẳng định sai, và có thể bỏ sót quy định.
+- **Lỗi đã sửa:** ở hai câu hỏi, AI viết "Tôi đã tra cứu" khi chưa gọi `search_policy` lần nào. Giờ mã tự tra khi AI bỏ qua; đã lên web và thử lại đạt. Đo lại 37 ca: 36 và 31, đúng 21/21 quyết định cả hai lần.
 
 ### M2. Đủ nghiệp vụ
 
