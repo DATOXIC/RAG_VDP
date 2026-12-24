@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { api, isActive, useGet, useRun, type ApiError, type RunSummary } from "../api";
+import { Icon } from "../icons";
 import { RunView } from "../RunView";
 
 const EXAMPLES = [
@@ -40,34 +41,40 @@ export function Ask() {
   return (
     <div className="ask">
       <main>
-        <h1>Hỏi chính sách tín dụng</h1>
-        <form onSubmit={submit}>
-          <label htmlFor="q">Câu hỏi</label>
-          <textarea id="q" rows={3} maxLength={1000} value={question} onChange={(e) => setQuestion(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) e.currentTarget.form?.requestSubmit(); }} />
-          <div className="ask-row">
-            <p className="hint">Không nhập họ tên hay số giấy tờ của khách. Muốn hỏi về một hồ sơ, hãy ghi mã như APP-003.</p>
-            <button className="primary" disabled={sending || question.trim().length < 3}>Hỏi</button>
-          </div>
-        </form>
-        {error && <p className="alert" role="alert">{error.message}</p>}
-        {!picked && (
-          <ul className="examples">
-            {EXAMPLES.map((x) => <li key={x}><button className="link" onClick={() => setQuestion(x)}>{x}</button></li>)}
-          </ul>
-        )}
-        {runError && <p className="alert" role="alert">{runError.message}</p>}
-        {run && <><h2 className="asked">{run.question}</h2><RunView run={run} /></>}
+        <header className="hero"><h1>Hỏi chính sách tín dụng</h1><p>AI trả lời theo tài liệu chính sách của FinCo. Bấm vào từng bước để đọc đoạn AI đã tra.</p></header>
+        <div className="ask-body">
+          <form className="sheet" onSubmit={submit}>
+            <label htmlFor="q">Câu hỏi của bạn</label>
+            <textarea id="q" rows={3} maxLength={1000} value={question} onChange={(e) => setQuestion(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) e.currentTarget.form?.requestSubmit(); }} />
+            <div className="ask-row">
+              <p className="soft">Không nhập họ tên hay số giấy tờ của khách. Muốn hỏi về một hồ sơ, hãy ghi mã như APP-003.</p>
+              <button className="btn" disabled={sending || question.trim().length < 3}>Hỏi</button>
+            </div>
+          </form>
+          {error && <p className="warn" role="alert">{error.message}</p>}
+          {!picked && (
+            <div>
+              <h2>Ví dụ câu hỏi</h2>
+              <ul className="examples">
+                {EXAMPLES.map((x) => <li key={x}><button className="chip" onClick={() => setQuestion(x)}>{x}</button></li>)}
+              </ul>
+            </div>
+          )}
+          {runError && <p className="warn" role="alert">{runError.message}</p>}
+          {run && <section className="sheet"><h2 className="asked">{run.question}</h2><RunView key={run.id} run={run} /></section>}
+        </div>
       </main>
-      <aside aria-label="Câu hỏi trước đây">
-        <h2>Câu hỏi của bạn</h2>
-        {past.data?.items.length === 0 && <p className="hint">Các câu bạn hỏi sẽ nằm ở đây.</p>}
-        <ul className="queue">
+      <aside className="queue" aria-label="Câu hỏi trước đây">
+        <div className="queue-head"><h2>Đã hỏi</h2></div>
+        {past.error && <p className="warn" role="alert">{past.error.message}</p>}
+        {past.data?.items.length === 0 && <p className="soft pad">Các câu bạn hỏi sẽ nằm ở đây.</p>}
+        <ul>
           {past.data?.items.map((r) => (
             <li key={r.id}>
-              <button aria-current={r.id === picked} onClick={() => setPicked(r.id)}>
-                <span className="queue-question">{r.question}</span>
-                {isActive(r.id === picked && run ? run.status : r.status) && <span className="mark">Đang xử lý</span>}
+              <button className="item" aria-current={r.id === picked} onClick={() => setPicked(r.id)}>
+                <span className="asked-line">{r.question}</span>
+                {isActive(r.id === picked && run ? run.status : r.status) && <span className="tag none"><Icon name="rerun" size={11} stroke={3.5} />Đang xử lý</span>}
               </button>
             </li>
           ))}

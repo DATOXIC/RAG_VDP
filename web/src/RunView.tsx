@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { isActive, type Run, type Step } from "./api";
-import { DECISION, FAILURE, REASON, day, describe, dti, sources } from "./format";
+import { DECISION, FAILURE, REASON, day, describe, excerpts, figures, isRefused, percent, sources } from "./format";
+import { Icon } from "./icons";
 
 function Elapsed({ from }: { from: string }) {
   const [now, setNow] = useState(Date.now());
@@ -12,68 +13,99 @@ function Elapsed({ from }: { from: string }) {
 }
 
 function StepItem({ step }: { step: Step }) {
-  const refused = step.result.startsWith("Error");
+  const refused = isRefused(step);
+  const ratio = step.tool === "calc_dti" ? figures([step])?.ratio : undefined;
+  const docs = step.tool === "search_policy" ? [...new Map(sources(step.result).map((s) => [`${s.doc} ${s.version}`, s])).entries()] : [];
   return (
-    <li className={refused ? "step refused" : "step"}>
+    <li className="step">
       <details>
         <summary>
+          <span className={refused ? "dot reject" : "dot approve"}><Icon name={refused ? "failed" : "approve"} size={14} stroke={3.2} /></span>
           <span className="step-title">{describe(step)}</span>
-          {refused && <span className="step-note">Hệ thống không chấp nhận, AI phải làm lại</span>}
-          {step.tool === "search_policy" && (
-            <span className="tabs">
-              {sources(step.result).map((s) => (
-                <span className="tab" key={s.doc + s.version} title={`Hiệu lực từ ${day(s.from)}`}>{s.doc} {s.version}</span>
-              ))}
-            </span>
-          )}
-          {step.tool === "calc_dti" && !refused && <span className="step-note">{dti([step])}%</span>}
+          <span className="soft">{refused ? "Phải làm lại" : ratio !== undefined ? percent(ratio) : docs.length ? `${docs.length} chính sách` : "Xong"}</span>
         </summary>
-        <pre>{step.result.replace(/^Error: /, "")}</pre>
+        <div className="step-body">
+          {refused && <p><b>Hệ thống không chấp nhận bước này, AI phải làm lại.</b></p>}
+          {docs.length > 0 && <p>{docs.map(([key, s]) => `${key}, hiệu lực từ ${day(s.from)}`).join("; ")}</p>}
+          <pre>{step.result.replace(/^Error: /, "")}</pre>
+        </div>
       </details>
     </li>
   );
 }
 
-const Answer = ({ text }: { text: string }) => (
-  <div className="answer"><Markdown remarkPlugins={[remarkGfm]} disallowedElements={["img"]}>{text}</Markdown></div>
+const Text = ({ children }: { children: string }) => (
+  <div className="answer"><Markdown remarkPlugins={[remarkGfm]} disallowedElements={["img"]}>{children}</Markdown></div>
 );
+
+/** Các chính sách AI trích dẫn; bấm để đọc đúng đoạn AI đã đọc trong lượt chạy này. */
+function Citations({ docs, steps }: { docs: string[]; steps: Step[] }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const text = open && excerpts(steps).get(open);
+  return (
+    <div>
+      <h2>Căn cứ, bấm để đọc</h2>
+      <div className="chips">
+        {docs.map((d) => <button key={d} className="chip" aria-expanded={d === open} onClick={() => setOpen(d === open ? null : d)}>{d}</button>)}
+      </div>
+      {open && (
+        <div className="quote">
+          <b>{open}</b>
+          {text ? <Text>{text.replace(/^(\d+\. .+)$/gm, "\n**$1**\n")}</Text>
+            : <p>AI dẫn chính sách này nhưng không tra nội dung của nó trong lượt chạy. Hãy đối chiếu với văn bản gốc.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function RunView({ run }: { run: Run }) {
   const rec = run.recommendation;
-  const ratio = dti(run.steps);
+  const active = isActive(run.status);
   return (
-    <section className="run" aria-live="polite">
-      {isActive(run.status) && (
-        <p className="progress">
-          <span className="pulse" aria-hidden />
-          {run.error_code
-            ? "Dịch vụ AI đang bận. Hệ thống sẽ tự thử lại, bạn có thể rời trang này."
-            : run.status === "queued" ? "Đang chờ tới lượt." : <>AI đang làm việc, đã <Elapsed from={run.started_at ?? run.created_at} />.</>}
-        </p>
-      )}
-      {run.status === "failed" && <p className="alert" role="alert">{FAILURE[run.error_code ?? ""] ?? FAILURE.internal}</p>}
-
-      {rec && (
-        <div className={`verdict ${rec.decision}`}>
-          <h2>AI đề xuất: {DECISION[rec.decision].toLowerCase()}</h2>
-          <p className="verdict-reason">{rec.reason}</p>
-          <dl>
-            <div><dt>Lý do</dt><dd>{rec.reason_codes.map((c) => REASON[c] ?? c).join("; ")}</dd></div>
-            {ratio && <div><dt>Nợ trên thu nhập</dt><dd className="num">{ratio}%</dd></div>}
-            <div><dt>Căn cứ</dt><dd className="tabs">{rec.cited_docs.map((d) => <span className="tab" key={d}>{d}</span>)}</dd></div>
-          </dl>
-          <p className="verdict-foot">Đây là đề xuất để tham khảo, chưa phải quyết định chính thức. Hãy đối chiếu các bước bên dưới.</p>
+    <div className="run" aria-live="polite">
+      {active && (
+        <div className="box">
+          <b>{run.error_code ? "Dịch vụ AI đang bận" : run.status === "queued" ? "Đang chờ tới lượt" : "AI đang làm việc"}</b>
+          <p>
+            {run.error_code ? "Hệ thống sẽ tự thử lại. Bạn có thể rời trang này, kết quả vẫn được lưu."
+              : run.status === "queued" ? "Bạn có thể mở trang khác, kết quả vẫn được lưu."
+              : <>Đã chạy <Elapsed from={run.started_at ?? run.created_at} />.{run.kind === "underwrite" && " Chưa có đề xuất."}</>}
+          </p>
         </div>
       )}
-      {run.status === "succeeded" && run.answer && !rec && <Answer text={run.answer} />}
+      {run.status === "failed" && (
+        <div className="warn" role="alert"><b>Lượt chạy bị lỗi</b><p>{FAILURE[run.error_code ?? ""] ?? FAILURE.internal}</p></div>
+      )}
 
-      {run.steps.length > 0 && (
+      {rec && (
         <>
-          <h3>{run.kind === "question" ? "AI đã tra cứu" : "Các bước AI đã làm"}</h3>
-          <ol className="path">{run.steps.map((s) => <StepItem key={s.seq} step={s} />)}</ol>
+          <section className={`prop ${rec.decision}`}>
+            <div className="prop-head">
+              <span className="seal"><Icon name={rec.decision} size={28} stroke={3} /></span>
+              <div><b>AI đề xuất</b><p className="verdict">{DECISION[rec.decision]}</p></div>
+            </div>
+            <p className="prop-codes">{rec.reason_codes.map((c) => REASON[c] ?? c).join("; ")}</p>
+            <p>{rec.reason}</p>
+            <b>Chưa phải quyết định chính thức</b>
+          </section>
+          <Citations docs={rec.cited_docs} steps={run.steps} />
         </>
       )}
-      {rec && run.answer && <details className="more"><summary>Phần giải thích đầy đủ của AI</summary><Answer text={run.answer} /></details>}
-    </section>
+      {run.status === "succeeded" && run.answer && !rec && <Text>{run.answer}</Text>}
+
+      {(run.steps.length > 0 || run.status === "running") && (
+        <div>
+          <h2>{run.kind === "question" ? "AI đã tra cứu" : "Các bước AI đã làm"}</h2>
+          <ol className="steps">
+            {run.steps.map((s) => <StepItem key={s.seq} step={s} />)}
+            {run.status === "running" && (
+              <li className="step"><div className="step-now"><span className="dot"><span className="spin" /></span><span>Đang làm bước tiếp theo</span></div></li>
+            )}
+          </ol>
+        </div>
+      )}
+      {rec && run.answer && <details className="more"><summary>Phần giải thích đầy đủ của AI</summary><Text>{run.answer}</Text></details>}
+    </div>
   );
 }
