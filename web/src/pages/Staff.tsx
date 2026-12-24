@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { api, useGet, type ApiError, type LogEntry, type Role, type Status } from "../api";
-import { ACTION, DECISION, FIELD, ROLE, STATUS, time } from "../format";
+import { ACTION, DECISION, DOC, FIELD, ROLE, STATUS, time } from "../format";
 
 const detail = ({ action, detail: d }: LogEntry) =>
   action === "decide" && d.decision ? `${DECISION[d.decision]}, chuyển sang “${STATUS[d.to as Status]}”${d.differs ? ". Khác AI hoặc chính sách" : ""}`
     : action === "assign" ? `Giao cho ${d.to}`
     : action === "edit" ? `Đổi ${d.fields?.map((f) => FIELD[f] ?? f).join(", ")}`
+    : action.startsWith("doc_") && d.code ? DOC[d.code] ?? d.code
     : action === "submit" ? (d.first ? "Nộp lần đầu" : "Nộp lại sau khi bổ sung") : "";
 
 /** Nhật ký truy cập, chỉ dành cho bộ phận tuân thủ. */

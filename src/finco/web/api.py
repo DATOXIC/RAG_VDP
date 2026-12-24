@@ -5,6 +5,8 @@ API không chạy agent: nó tạo dòng trong bảng `runs`, trả 202, và gia
 """
 
 # Không dùng `from __future__ import annotations`: FastAPI cần annotation thật của các dependency cục bộ.
+import asyncio
+import hashlib
 import hmac
 import logging
 import os
@@ -15,10 +17,12 @@ from contextlib import asynccontextmanager
 from typing import Annotated, Any, Literal, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
 from finco.web import auth as auth_mod
+from finco.web import documents as documents_mod
 from finco.web import queue as queue_mod
 from finco.web import workflow
 from finco.web.auth import AuthError, NoRole, User
@@ -26,6 +30,7 @@ from finco.web.repo import BOARD, VIEWS, LimitExceeded, Repo, UnknownApplication
 
 log = logging.getLogger("finco.api")
 _APP_ID = re.compile(r"\bAPP-\d+\b", re.IGNORECASE)
+UPLOAD_SECONDS = 120
 _SEEN_TTL = 300  # giây giữa hai lần cập nhật last_seen_at của cùng người dùng
 
 
@@ -38,10 +43,6 @@ def _no_nul(text: str) -> str:
     if "\x00" in text:  # PostgreSQL không lưu được ký tự này
         raise ValueError("nội dung chứa ký tự không hợp lệ")
     return text
-
-
-def _unique(items: list) -> list:
-    return list(dict.fromkeys(items))
 
 
 Money = Annotated[int, Field(ge=0, le=10**12)]
@@ -62,7 +63,6 @@ class ApplicationIn(BaseModel):
     existing_debt_monthly: Optional[Money]
     is_employee: bool
     overdue_30d_12m: bool
-    docs_submitted: Annotated[list[DocCode], Field(max_length=10), AfterValidator(_unique)]
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000), AfterValidator(_no_nul)] = ""
 
 
@@ -88,11 +88,13 @@ AppId = Annotated[str, Path(pattern=APP_ID)]
 View = Literal[tuple(VIEWS)]
 
 
-def create_app(repo: Optional[Repo] = None, queue: Any = None, auth: Any = None) -> FastAPI:
+def create_app(repo: Optional[Repo] = None, queue: Any = None, auth: Any = None, documents: Any = None) -> FastAPI:
     pool = None if repo else make_pool()
     repo = repo or Repo(pool)
     queue = queue or queue_mod.from_env()
     auth = auth or auth_mod.from_env()
+    documents = documents or documents_mod.from_env()
+    uploads = asyncio.Semaphore(4)  # mỗi tệp nằm trọn trong RAM lúc tải: chặn số tệp nhận cùng lúc
     origin_secret = os.getenv("ORIGIN_SECRET", "")
     runs_per_hour = int(os.getenv("FINCO_RUNS_PER_HOUR", "30"))
     daily_token_cap = int(os.getenv("FINCO_DAILY_TOKEN_CAP", "2000000"))
@@ -232,6 +234,51 @@ def create_app(repo: Optional[Repo] = None, queue: Any = None, auth: Any = None)
             return {"run_id": start_run(user, "underwrite", app_id.upper(), None, None)["run_id"], "ai_error": None}
         except HTTPException as e:
             return {"run_id": None, "ai_error": e.detail}
+
+    @app.put("/api/applications/{app_id}/documents/{code}")
+    async def upload(app_id: AppId, code: DocCode, request: Request, user: Officer):
+        """Thân yêu cầu là nội dung tệp. Loại tệp nhận ra từ nội dung, không tin tên hay Content-Type."""
+        app_id = app_id.upper()
+        if documents is None:
+            raise HTTPException(503, "Kho chứng từ chưa được cấu hình. Hãy báo quản trị viên.")
+        await run_in_threadpool(repo.check_can_upload, user, app_id)
+        async with uploads:
+            body = bytearray()
+            try:
+                async with asyncio.timeout(UPLOAD_SECONDS):
+                    async for chunk in request.stream():
+                        body += chunk
+                        if len(body) > documents_mod.MAX_BYTES:
+                            raise HTTPException(413, "Tệp lớn hơn 10 MB. Hãy giảm dung lượng rồi tải lại.")
+            except TimeoutError as e:
+                raise HTTPException(408, "Mạng quá chậm nên tải tệp chưa xong. Hãy thử lại.") from e
+            data = bytes(body)
+            kind = documents_mod.sniff(data)
+            if kind is None:
+                raise HTTPException(415, "Chỉ nhận tệp PDF, JPG hoặc PNG.")
+            doc_id = uuid.uuid4()
+            key = f"applications/{app_id}/{doc_id}.{kind[1]}"
+            try:
+                await run_in_threadpool(documents.put, key, data, kind[0])
+            except Exception as e:
+                log.exception("Không lưu được chứng từ của %s", app_id)
+                raise HTTPException(503, "Chưa lưu được tệp. Hãy thử lại sau ít phút.") from e
+        await run_in_threadpool(lambda: repo.add_document(user, app_id, code, doc_id=doc_id, key=key, content_type=kind[0],
+                                                          size=len(data), sha256=hashlib.sha256(data).hexdigest()))
+        return {"id": doc_id}
+
+    @app.delete("/api/applications/{app_id}/documents/{code}")
+    def remove_document(app_id: AppId, code: DocCode, user: Officer):
+        repo.remove_document(user, app_id.upper(), code)
+        return {"removed": code}
+
+    @app.get("/api/applications/{app_id}/documents/{code}")
+    def open_document(app_id: AppId, code: DocCode, user: Reviewer):
+        """Đường dẫn xem tệp, hết hạn sau vài phút."""
+        key = repo.open_document(user, app_id.upper(), code)
+        if key is None or documents is None:
+            raise HTTPException(404, "Chứng từ này chưa có tệp.")
+        return {"url": documents.url(key)}
 
     @app.post("/api/applications/{app_id}/assign")
     def assign(app_id: AppId, body: AssignIn, user: Reviewer):

@@ -66,3 +66,37 @@ resource "aws_sqs_queue" "runs" {
   sqs_managed_sse_enabled    = true
   redrive_policy             = jsonencode({ deadLetterTargetArn = aws_sqs_queue.dead.arn, maxReceiveCount = 10 })
 }
+
+# Tệp chứng từ. Riêng tư hoàn toàn: ứng dụng ghi vào và cấp đường dẫn ký sẵn để xem.
+resource "aws_s3_bucket" "docs" {
+  bucket = "finco-docs-${local.account}-${random_string.suffix.result}"
+}
+
+resource "aws_s3_bucket_public_access_block" "docs" {
+  bucket                  = aws_s3_bucket.docs.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_versioning" "docs" {
+  bucket = aws_s3_bucket.docs.id
+  versioning_configuration { status = "Enabled" }
+}
+
+resource "aws_s3_bucket_policy" "docs" {
+  bucket     = aws_s3_bucket.docs.id
+  depends_on = [aws_s3_bucket_public_access_block.docs]
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "ChiHTTPS"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = "s3:*"
+      Resource  = [aws_s3_bucket.docs.arn, "${aws_s3_bucket.docs.arn}/*"]
+      Condition = { Bool = { "aws:SecureTransport" = "false" } }
+    }]
+  })
+}

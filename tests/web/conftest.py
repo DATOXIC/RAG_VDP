@@ -41,11 +41,32 @@ def database(server_url):
     info = psycopg.conninfo.conninfo_to_dict(server_url)
     url = psycopg.conninfo.make_conninfo(**{**info, "dbname": name})
     os.environ["FINCO_DATABASE_URL"] = url
-    assert pg.migrate() == ["001_init.sql", "002_token_details.sql", "003_workflow.sql"]
+    assert pg.migrate() == ["001_init.sql", "002_token_details.sql", "003_workflow.sql", "004_documents.sql"]
     yield url
     os.environ.pop("FINCO_DATABASE_URL", None)
     with psycopg.connect(server_url, autocommit=True) as c:
         c.execute(f"DROP DATABASE {name} WITH (FORCE)")
+
+
+@pytest.fixture(scope="session")
+def bucket():
+    """Kho chứng từ trên S3 giả (moto), nói chuyện qua HTTP như S3 thật."""
+    from moto.server import ThreadedMotoServer
+
+    from finco.web.documents import DocumentStore
+
+    server = ThreadedMotoServer(port=0, verbose=False)
+    server.start()
+    host, port = server.get_host_and_port()
+    old = {k: os.environ.get(k) for k in ("AWS_ENDPOINT_URL_S3", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_PROFILE")}
+    os.environ.update(AWS_ENDPOINT_URL_S3=f"http://127.0.0.1:{port}", AWS_ACCESS_KEY_ID="x", AWS_SECRET_ACCESS_KEY="y")
+    os.environ.pop("AWS_PROFILE", None)
+    store = DocumentStore("finco-docs-test", "ap-south-1")
+    store.client.create_bucket(Bucket=store.bucket, CreateBucketConfiguration={"LocationConstraint": "ap-south-1"})
+    for k, v in old.items():
+        os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    yield store
+    server.stop()
 
 
 @pytest.fixture

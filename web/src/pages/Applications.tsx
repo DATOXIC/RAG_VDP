@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, isActive, useGet, useRun, type ApiError, type Application, type ApplicationRow, type Figures, type Role } from "../api";
 import { Check, DecisionForm, History } from "../Decide";
-import { DOC, REQUIRED, STATUS, VIEW, VIEWS, day, initials, percent, time, vnd } from "../format";
+import { Documents } from "../Documents";
+import { STATUS, VIEW, VIEWS, day, initials, percent, time, vnd } from "../format";
 import { Icon, type IconName } from "../icons";
 import { RunView } from "../RunView";
 import { Tags } from "../Tags";
@@ -178,14 +179,7 @@ function File({ appId, view, onChange }: { appId: string; view: string; onChange
             </dl>
           </Section>
           <Section icon="file" title="Chứng từ">
-            <ul className="docs">
-              {[...new Set([...REQUIRED[app.income_type], ...app.docs_submitted])].map((d) => (
-                <li key={d}><span>{DOC[d] ?? d}</span>
-                  {app.docs_submitted.includes(d) ? <span className="ok"><Icon name="approve" size={13} stroke={3.5} />Đã nộp</span>
-                    : <span className="lack"><Icon name="need_info" size={13} stroke={3.5} />Còn thiếu</span>}
-                </li>
-              ))}
-            </ul>
+            <Documents app={app} disabled={off} onChange={reload} />
           </Section>
           {app.note && <Section icon="pencil" title="Ghi chú"><p className="note">{app.note}</p></Section>}
           {can.assign && <Section icon="person" title="Phân công"><Assign current={app.assignee} disabled={off} onAssign={assign} /></Section>}

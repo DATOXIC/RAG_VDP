@@ -14,7 +14,9 @@ from test_api import AUTH, Queue, h
 
 GOOD = {"applicant_name": "Trần Thử Nghiệm", "age": 30, "amount": 60_000_000, "term_months": 24, "income_type": "salary",
         "monthly_income": 200_000_000, "supplementary_income": 0, "existing_debt_monthly": 0, "is_employee": False,
-        "overdue_30d_12m": False, "docs_submitted": ["CCCD", "HDLD", "SK_LUONG_3T"], "note": ""}
+        "overdue_30d_12m": False, "note": ""}
+DOCS = ("CCCD", "HDLD", "SK_LUONG_3T")
+PDF = b"%PDF-1.7 noi dung gia"
 
 
 def choices(app):
@@ -33,10 +35,15 @@ class Person:
     def get(self, app_id):
         return self.call("GET", f"/applications/{app_id}").json()
 
-    def create(self, submit=True, **over):
+    def upload(self, app_id, code, body=PDF):
+        return self.client.put(f"/api/applications/{app_id}/documents/{code}", headers=self.headers, content=body)
+
+    def create(self, submit=True, docs=DOCS, **over):
         r = self.call("POST", "/applications", {**GOOD, **over})
         assert r.status_code == 201, r.text
         app_id = r.json()["app_id"]
+        for code in docs:
+            assert self.upload(app_id, code).status_code == 200
         if submit:
             r = self.submit(app_id)
             assert r.status_code == 200, r.text
@@ -52,8 +59,8 @@ class Person:
 
 
 @pytest.fixture
-def team(repo):
-    with TestClient(create_app(repo, Queue(), AUTH)) as c:
+def team(repo, bucket):
+    with TestClient(create_app(repo, Queue(), AUTH, bucket)) as c:
         people = {"an": Person(c, "u1"), "binh": Person(c, "u2"), "truong": Person(c, "m1", "manager"),
                   "hoi": Person(c, "h1", "council"), "tuan": Person(c, "t1", "compliance"), "admin": Person(c, "a1", "admin")}
         for p in people.values():
@@ -83,6 +90,9 @@ ENDPOINTS = {
     ("POST", "/applications/APP-001/assign"): {"officer", "manager", "council"},
     ("POST", "/applications/APP-001/decisions"): {"officer", "manager", "council"},
     ("POST", "/applications/APP-001/runs"): {"officer", "manager", "council"},
+    ("PUT", "/applications/APP-001/documents/CCCD"): {"officer"},
+    ("DELETE", "/applications/APP-001/documents/CCCD"): {"officer"},
+    ("GET", "/applications/APP-001/documents/CCCD"): {"officer", "manager", "council"},
     ("POST", "/questions"): {"officer", "manager", "council", "compliance"},
     ("GET", "/questions"): {"officer", "manager", "council", "compliance"},
     ("GET", "/users"): {"admin"},
@@ -102,7 +112,7 @@ def test_role_matrix(team):
 
 def test_every_route_is_in_the_matrix(repo):
     app = create_app(repo, Queue(), AUTH)
-    known = {(m, "/api" + p.replace("APP-001", "{app_id}")) for m, p in ENDPOINTS}
+    known = {(m, "/api" + p.replace("APP-001", "{app_id}").replace("CCCD", "{code}")) for m, p in ENDPOINTS}
     known |= {("GET", p) for p in ("/api/health", "/api/ready", "/api/config", "/api/me", "/api/runs/{run_id}")}
     assert {(m, r.path) for r in app.routes for m in r.methods if m != "HEAD"} == known
 
@@ -198,7 +208,7 @@ def test_nobody_approves_above_the_dti_cap(team, database):
 
 
 def test_missing_documents_cannot_be_approved(team):
-    app_id = team.an.create(docs_submitted=["CCCD"])
+    app_id = team.an.create(docs=["CCCD"])
     r = team.an.decide(app_id, "approve", "Khách sẽ bổ sung sau")
     assert r.status_code == 403 and "sao kê lương 3 tháng" in r.json()["detail"]
 
@@ -255,9 +265,9 @@ def test_ai_never_changes_the_status(team, repo, monkeypatch):
     assert seen["status"] == "officer_review" and seen["decisions"] == []
 
 
-def test_ai_down_still_allows_manual_work(repo, monkeypatch):
+def test_ai_down_still_allows_manual_work(repo, bucket, monkeypatch):
     monkeypatch.setenv("FINCO_RUNS_PER_HOUR", "0")
-    with TestClient(create_app(repo, Queue(broken=True), AUTH)) as c:
+    with TestClient(create_app(repo, Queue(broken=True), AUTH, bucket)) as c:
         an = Person(c, "u1")
         app_id = an.create(submit=False)
         r = an.submit(app_id)
@@ -267,12 +277,13 @@ def test_ai_down_still_allows_manual_work(repo, monkeypatch):
 
 # ---------------------------------------------------------------------- bổ sung, lịch sử, sửa quyết định
 def test_need_info_then_approve_keeps_history(team, repo, monkeypatch):
-    app_id = team.an.create(docs_submitted=["CCCD"], existing_debt_monthly=None)
+    app_id = team.an.create(docs=["CCCD"], existing_debt_monthly=None)
     advise(repo, monkeypatch, "need_info", ["MISSING_DOCS", "MISSING_DEBT_DECLARATION"])
     first_day = team.an.get(app_id)["submitted_date"]
     assert team.an.decide(app_id, "need_info").json()["status"] == "need_info"
     v = team.an.get(app_id)["version"]
     assert team.an.call("PATCH", f"/applications/{app_id}", {**GOOD, "version": v}).status_code == 200
+    assert [team.an.upload(app_id, c).status_code for c in DOCS[1:]] == [200, 200]
     r = team.an.submit(app_id)
     assert r.json()["run_id"]
     seen = team.an.get(app_id)
@@ -288,8 +299,7 @@ def test_resubmission_keeps_the_policy_version(team, database):
     team.an.call("POST", "/applications/APP-004/assign", {})
     team.an.decide("APP-004", "need_info")
     seen = team.an.get("APP-004")
-    body = {k: seen[k] for k in GOOD} | {"docs_submitted": GOOD["docs_submitted"], "version": seen["version"]}
-    assert team.an.call("PATCH", "/applications/APP-004", body).status_code == 200
+    assert team.an.upload("APP-004", "SK_LUONG_3T").status_code == 200
     team.an.submit("APP-004")
     after = team.an.get("APP-004")
     assert after["submitted_date"] == seen["submitted_date"] and after["rule"]["cited_docs"][0] == seen["rule"]["cited_docs"][0]
@@ -316,14 +326,14 @@ def test_stale_page_cannot_decide(team):
     assert team.truong.decide(app_id, "approve").status_code == 201
 
 
-def test_old_advice_expires_even_without_a_new_run(repo, monkeypatch):
+def test_old_advice_expires_even_without_a_new_run(repo, bucket, monkeypatch):
     monkeypatch.setenv("FINCO_RUNS_PER_HOUR", "1")
-    with TestClient(create_app(repo, Queue(), AUTH)) as c:
+    with TestClient(create_app(repo, Queue(), AUTH, bucket)) as c:
         an = Person(c, "u1")
-        app_id = an.create(docs_submitted=["CCCD"])
+        app_id = an.create(docs=["CCCD"])
         advise(repo, monkeypatch, "need_info", ["MISSING_DOCS"])
         an.decide(app_id, "need_info")
-        an.call("PATCH", f"/applications/{app_id}", {**GOOD, "version": an.get(app_id)["version"]})
+        [an.upload(app_id, c) for c in DOCS]
         assert an.submit(app_id).json()["run_id"] is None  # hết lượt AI
         seen = an.get(app_id)
         assert seen["ai"] is None and seen["check"] == "no_ai" and len(seen["runs"]) == 1
@@ -351,7 +361,7 @@ def test_double_click_creates_one_record(team):
 
 
 @pytest.mark.parametrize("bad", [
-    {"amount": -1}, {"age": "ba mươi"}, {"docs_submitted": ["HACK"]}, {"income_type": "khac"}, {"applicant_name": " "},
+    {"amount": -1}, {"age": "ba mươi"}, {"docs_submitted": ["CCCD"]}, {"income_type": "khac"}, {"applicant_name": " "},
     {"status": "approved"}, {"assigned_to": "u2"}, {"note": "a\x00b"}, {"note": "x" * 2001},
 ])
 def test_bad_application_input(team, bad):
@@ -384,16 +394,16 @@ def test_board_per_role(team):
 
 
 def test_access_log(team):
-    app_id = team.an.create()
+    app_id = team.an.create(docs=["CCCD"])
     team.an.get(app_id)
     team.binh.get(app_id)
     team.binh.get(app_id)
-    team.an.decide(app_id, "approve")
+    team.an.decide(app_id, "need_info")
     rows = team.tuan.call("GET", f"/access-log?app_id={app_id}").json()["items"]
     got = [(r["actor"], r["action"]) for r in reversed(rows)]
-    assert got == [("u1@finco.example", a) for a in ("create", "view", "submit", "run")] + \
+    assert got == [("u1@finco.example", a) for a in ("create", "doc_add", "view", "submit", "run")] + \
         [("u2@finco.example", "denied"), ("u1@finco.example", "decide")]  # xem lặp lại chỉ ghi một dòng
-    assert rows[0]["detail"] == {"decision": "approve", "to": "approved", "differs": False}
+    assert rows[0]["detail"] == {"decision": "need_info", "to": "need_info", "differs": False}
     assert GOOD["applicant_name"] not in json.dumps(rows, ensure_ascii=False)
     older = team.tuan.call("GET", f"/access-log?app_id={app_id}&before={rows[0]['id']}&limit=2").json()["items"]
     assert [r["action"] for r in older] == ["denied", "run"]

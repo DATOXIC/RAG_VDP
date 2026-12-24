@@ -52,7 +52,9 @@ VIEWS = {
     "council_review": "a.status = 'council_review'",
     "done": "a.status IN ('approved', 'rejected')",
 }
-EDITABLE = [c for c in APP_COLUMNS if c not in ("app_id", "product", "submitted_date")]
+# docs_submitted không nhập tay: chỉ đổi khi tải hoặc gỡ tệp.
+EDITABLE = [c for c in APP_COLUMNS if c not in ("app_id", "product", "submitted_date", "docs_submitted")]
+MAX_UPLOADS = 40  # số tệp tối đa từng tải cho một hồ sơ, kể cả tệp đã thay
 _TODAY = "(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date"  # ngày nộp quyết định phiên bản chính sách
 
 
@@ -192,13 +194,17 @@ class Repo:
         with self.pool.connection() as c:
             app = self._visible(c, user, app_id)
             history, ai, rule = self._history(c, app_id), self._advice(c, app), _evaluate(app)
+            documents = c.execute(
+                "SELECT d.id, d.code, d.content_type, d.size, d.uploaded_at, coalesce(u.email, u.username) AS uploaded_by "
+                "FROM documents d JOIN users u ON u.sub = d.uploaded_by WHERE d.app_id = %s AND d.removed_at IS NULL "
+                "ORDER BY d.code", (app_id,)).fetchall()
             assignee = c.execute("SELECT coalesce(email, username) AS name FROM users WHERE sub = %s",
                                  (app["assigned_to"],)).fetchone()
         return {**{k: app[k] for k in (*APP_COLUMNS, "status", "version", "submitted_at")},
                 "assignee": assignee and assignee["name"], "mine": app["assigned_to"] == user.sub,
                 "rule": rule and rule.to_dict(), "ai": ai, "check": workflow.compare(ai, rule), "decisions": history,
                 "actions": workflow.actions(user.sub, user.role, app, history, rule, ai),
-                "runs": self.list_runs(app_id=app_id, kind="underwrite")}
+                "documents": documents, "runs": self.list_runs(app_id=app_id, kind="underwrite")}
 
     def create_application(self, user: User, data: dict, key: Optional[str]) -> str:
         with self.pool.connection() as c:
@@ -209,28 +215,25 @@ class Repo:
             columns = ", ".join(EDITABLE)
             values = ", ".join(f"%({k})s" for k in EDITABLE)
             app_id = c.execute(
-                f"INSERT INTO applications (app_id, product, submitted_date, status, created_by, assigned_to, idempotency_key, {columns}) "
-                f"VALUES ('APP-' || nextval('application_number'), 'FinCo Easy', {_TODAY}, 'draft', %(me)s, %(me)s, %(key)s, {values}) "
-                "RETURNING app_id", {**self._row(data), "me": user.sub, "key": key}).fetchone()["app_id"]
+                f"INSERT INTO applications (app_id, product, submitted_date, status, created_by, assigned_to, idempotency_key, docs_submitted, {columns}) "
+                f"VALUES ('APP-' || nextval('application_number'), 'FinCo Easy', {_TODAY}, 'draft', %(me)s, %(me)s, %(key)s, '[]', {values}) "
+                "RETURNING app_id", {**{k: data[k] for k in EDITABLE}, "me": user.sub, "key": key}).fetchone()["app_id"]
             self._log(c, user, "create", app_id)
             return app_id
-
-    @staticmethod
-    def _row(data: dict) -> dict:
-        return {**{k: data[k] for k in EDITABLE}, "docs_submitted": Jsonb(data["docs_submitted"])}
 
     @staticmethod
     def _expect(app: dict, version: int) -> None:
         if app["version"] != version:
             raise workflow.Conflict("Hồ sơ vừa được người khác thay đổi. Hãy tải lại rồi xem lại trước khi tiếp tục.")
 
-    def _editable(self, c, user: User, app_id: str, version: int) -> dict:
+    def _editable(self, c, user: User, app_id: str, version: Optional[int] = None) -> dict:
         app = self._visible(c, user, app_id, lock=True)
         if user.role != "officer" or app["assigned_to"] != user.sub:
             raise workflow.Denied("Chỉ chuyên viên phụ trách mới được sửa hồ sơ.")
         if app["status"] not in ("draft", "need_info"):
             raise workflow.Conflict("Chỉ sửa được hồ sơ nháp hoặc hồ sơ cần bổ sung.")
-        self._expect(app, version)
+        if version is not None:
+            self._expect(app, version)
         return app
 
     def update_application(self, user: User, app_id: str, data: dict, version: int) -> None:
@@ -239,7 +242,7 @@ class Repo:
             changed = [k for k in EDITABLE if app[k] != data[k]]
             if changed:
                 c.execute(f"UPDATE applications SET {', '.join(f'{k} = %({k})s' for k in EDITABLE)}, version = version + 1 "
-                          "WHERE app_id = %(id)s", {**self._row(data), "id": app_id})
+                          "WHERE app_id = %(id)s", {**{k: data[k] for k in EDITABLE}, "id": app_id})
                 self._log(c, user, "edit", app_id, fields=changed)
 
     def submit_application(self, user: User, app_id: str, version: int) -> None:
@@ -249,6 +252,52 @@ class Repo:
             c.execute(f"UPDATE applications SET status = 'officer_review', submitted_at = now(), version = version + 1, "
                       f"submitted_date = CASE WHEN %s THEN {_TODAY} ELSE submitted_date END WHERE app_id = %s", (first, app_id))
             self._log(c, user, "submit", app_id, first=first)
+
+    # ------------------------------------------------------------------ tệp chứng từ
+    def check_can_upload(self, user: User, app_id: str) -> None:
+        """Kiểm trước khi nhận tệp, để không lưu tệp của người không có quyền."""
+        with self.pool.connection() as c:
+            self._editable(c, user, app_id)
+            if c.execute("SELECT count(*) AS n FROM documents WHERE app_id = %s", (app_id,)).fetchone()["n"] >= MAX_UPLOADS:
+                raise workflow.Conflict(f"Hồ sơ này đã tải đủ {MAX_UPLOADS} tệp.")
+
+    def add_document(self, user: User, app_id: str, code: str, *, doc_id: uuid.UUID, key: str, content_type: str, size: int,
+                     sha256: str) -> None:
+        """Ghi tệp vừa lưu ở S3 và tính chứng từ là đã nộp. Tệp cũ cùng loại chuyển thành đã thay."""
+        with self.pool.connection() as c:
+            app = self._editable(c, user, app_id)  # kiểm lại: hồ sơ có thể vừa được nộp trong lúc tải
+            self._drop_document(c, app_id, code)
+            c.execute("INSERT INTO documents (id, app_id, code, s3_key, content_type, size, sha256, uploaded_by) "
+                      "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)", (doc_id, app_id, code, key, content_type, size, sha256, user.sub))
+            self._set_docs(c, app_id, sorted({*app["docs_submitted"], code}))
+            self._log(c, user, "doc_add", app_id, code=code)
+
+    def remove_document(self, user: User, app_id: str, code: str) -> None:
+        with self.pool.connection() as c:
+            app = self._editable(c, user, app_id)
+            if not self._drop_document(c, app_id, code):
+                raise workflow.Conflict("Chứng từ này không có tệp để gỡ.")
+            self._set_docs(c, app_id, [d for d in app["docs_submitted"] if d != code])
+            self._log(c, user, "doc_remove", app_id, code=code)
+
+    @staticmethod
+    def _drop_document(c, app_id: str, code: str) -> bool:
+        return c.execute("UPDATE documents SET removed_at = now() WHERE app_id = %s AND code = %s AND removed_at IS NULL",
+                         (app_id, code)).rowcount == 1
+
+    @staticmethod
+    def _set_docs(c, app_id: str, codes: list[str]) -> None:
+        c.execute("UPDATE applications SET docs_submitted = %s, version = version + 1 WHERE app_id = %s", (Jsonb(codes), app_id))
+
+    def open_document(self, user: User, app_id: str, code: str) -> Optional[str]:
+        """Khóa S3 của tệp đang dùng, có ghi nhật ký; None nếu chứng từ chưa có tệp."""
+        self.check_visible(user, app_id)
+        with self.pool.connection() as c:
+            row = c.execute("SELECT s3_key FROM documents WHERE app_id = %s AND code = %s AND removed_at IS NULL",
+                            (app_id, code)).fetchone()
+            if row:
+                self._log(c, user, "doc_view", app_id, code=code)
+            return row and row["s3_key"]
 
     def assign(self, user: User, app_id: str, assignee: str) -> None:
         """Chuyên viên tự nhận hồ sơ chưa ai nhận; trưởng phòng giao cho bất kỳ chuyên viên nào."""
@@ -279,6 +328,8 @@ class Repo:
                                   decision=decision, reason=reason)
             facts = {k: app[k] for k in APP_COLUMNS if k != "applicant_name"}
             facts["submitted_date"] = facts["submitted_date"].isoformat()
+            facts["documents"] = {d["code"]: d["sha256"] for d in c.execute(
+                "SELECT code, sha256 FROM documents WHERE app_id = %s AND removed_at IS NULL", (app_id,))}
             c.execute(
                 "INSERT INTO decisions (app_id, decided_by, level, decision, from_status, to_status, reason, differs, "
                 "run_id, ai_decision, rule_result, facts, idempotency_key) "

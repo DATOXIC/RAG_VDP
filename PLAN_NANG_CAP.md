@@ -217,7 +217,9 @@ POST   /api/applications                 tạo hồ sơ nháp
 GET    /api/applications/{id}            chi tiết (có ghi access_log)
 PATCH  /api/applications/{id}            sửa khi nháp hoặc cần bổ sung
 POST   /api/applications/{id}/submit     nộp, tự tạo lượt chạy AI
-POST   /api/applications/{id}/documents  cấp đường dẫn tải thẳng lên S3
+PUT    /api/applications/{id}/documents/{loại}  tải tệp qua API để kiểm nội dung thật, rồi lưu S3
+GET    /api/applications/{id}/documents/{loại}  đường dẫn xem, hết hạn sau 5 phút
+DELETE /api/applications/{id}/documents/{loại}  gỡ tệp; bản cũ vẫn giữ ở S3
 POST   /api/applications/{id}/runs       chạy lại AI, trả 202 và run_id
 GET    /api/runs/{id}                    trạng thái và các bước (web hỏi định kỳ)
 POST   /api/applications/{id}/decisions  quyết định của con người
@@ -345,7 +347,7 @@ Một vai trò chuyên viên, dữ liệu mẫu, đi hết luồng từ web tớ
 - [x] `rules.py` và cảnh báo lệch giữa AI và luật.
 - [x] Ba cấp duyệt, lịch sử quyết định, luồng bổ sung hồ sơ.
 - [x] Tạo và sửa hồ sơ.
-- [ ] Tải chứng từ lên S3. *(Hiện chuyên viên đánh dấu chứng từ đã nhận. Cần thêm bucket và quyền trên AWS.)*
+- [ ] Tải chứng từ lên S3. *(Đã viết và thử ở máy với S3 giả. Còn tạo bucket trên AWS và triển khai.)*
 - [x] Nhật ký truy cập và màn hình cho tuân thủ.
 - [x] Bảng việc cần làm theo vai trò.
 - [ ] Đưa lên AWS và thử bằng tài khoản thật của từng vai trò.
