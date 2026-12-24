@@ -1,6 +1,7 @@
 variable "region" {
-  type    = string
-  default = "ap-southeast-1"
+  description = "Vùng đặt hạ tầng. Tài khoản kiểu project (AWS Settings) chỉ tạo được tài nguyên ở đúng vùng AWS đã gán."
+  type        = string
+  default     = "ap-south-1"
 }
 
 variable "alert_email" {
@@ -15,9 +16,9 @@ variable "budget_usd" {
 }
 
 variable "instance_type" {
-  description = "Cần ít nhất 8 GB RAM, kiến trúc x86."
+  description = "Cần ít nhất 8 GB RAM, kiến trúc x86. Gói miễn phí chỉ cho một số loại, trong đó m7i-flex.large đủ 8 GB."
   type        = string
-  default     = "t3.large"
+  default     = "m7i-flex.large"
 }
 
 variable "db_instance_class" {
@@ -26,12 +27,35 @@ variable "db_instance_class" {
 }
 
 variable "db_backup_days" {
-  description = "Số ngày giữ bản sao lưu. Tài khoản gói miễn phí có thể chỉ cho phép 1."
+  description = "Số ngày giữ bản sao lưu. Gói miễn phí có thể chỉ cho phép 1; chạy thật nên để 7."
   type        = number
-  default     = 7
+  default     = 1
 }
 
 variable "llm_model" {
-  type    = string
-  default = "openai/gpt-oss-120b"
+  description = "Mã mô hình trên Bedrock. Tiền tố global. nghĩa là AWS có thể xử lý ở vùng khác."
+  type        = string
+  default     = "openai.gpt-oss-120b-1:0"
+}
+
+variable "llm_api" {
+  description = "chat cho Qwen và gpt-oss; responses cho GPT-5.x trở lên."
+  type        = string
+  default     = "chat"
+  validation {
+    condition     = contains(["responses", "chat"], var.llm_api)
+    error_message = "llm_api phải là responses hoặc chat."
+  }
+}
+
+variable "llm_reasoning" {
+  description = "Mức suy luận, chỉ dùng với llm_api = responses: none, low, medium, high, xhigh, max."
+  type        = string
+  default     = "low"
+}
+
+variable "llm_region" {
+  description = "Vùng gọi Bedrock, có thể khác vùng đặt máy chủ."
+  type        = string
+  default     = "ap-south-1"
 }

@@ -105,11 +105,6 @@ def deploy_web(out: dict) -> None:
 
 
 def cmd_deploy(out: dict, tag: str | None) -> None:
-    ssm = boto3.client("ssm", out["region"])
-    try:
-        ssm.get_parameter(Name=out["groq_parameter"])
-    except ssm.exceptions.ParameterNotFound:
-        raise SystemExit(f"Chưa có khóa Groq: tạo tham số SecureString {out['groq_parameter']} trong Parameter Store.") from None
     if tag is None and git("status", "--porcelain"):
         raise SystemExit("Còn thay đổi chưa commit. Commit trước để bản triển khai truy lại được.")
     tag = git("rev-parse", "--short=12", tag or "HEAD")

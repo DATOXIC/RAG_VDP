@@ -9,6 +9,11 @@ resource "aws_budgets_budget" "monthly" {
   limit_amount = tostring(max(var.budget_usd...))
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
+  # Tính tiền trước khi trừ credit. Mặc định AWS trừ credit trước nên cảnh báo sẽ im lặng cho tới lúc hết credit.
+  cost_types {
+    include_credit = false
+    include_refund = false
+  }
   dynamic "notification" {
     for_each = var.budget_usd
     content {

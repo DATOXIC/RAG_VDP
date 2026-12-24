@@ -17,7 +17,7 @@ resource "aws_internet_gateway" "main" {
   vpc_id = aws_vpc.main.id
 }
 
-# EC2 nằm ở mạng công khai để gọi Groq mà không cần NAT Gateway (tốn thêm hằng tháng).
+# EC2 nằm ở mạng công khai để gọi Bedrock và các dịch vụ AWS mà không cần NAT Gateway (tốn thêm hằng tháng).
 resource "aws_subnet" "public" {
   vpc_id            = aws_vpc.main.id
   cidr_block        = "10.20.0.0/24"

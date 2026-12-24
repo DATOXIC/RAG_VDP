@@ -23,7 +23,21 @@ resource "aws_iam_role_policy_attachment" "ssm" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
+locals {
+  bedrock_model = trimprefix(var.llm_model, "global.")
+}
+
 data "aws_iam_policy_document" "app" {
+  # Chỉ được gọi đúng mô hình đang cấu hình. Suy luận toàn cầu cần cả hồ sơ suy luận lẫn mô hình ở vùng gọi và ở mọi vùng.
+  statement {
+    actions = ["bedrock:InvokeModel"]
+    resources = [
+      "arn:aws:bedrock:${var.llm_region}:${local.account}:inference-profile/global.${local.bedrock_model}",
+      "arn:aws:bedrock:${var.llm_region}::foundation-model/${local.bedrock_model}",
+      "arn:aws:bedrock:::foundation-model/${local.bedrock_model}",
+      "arn:aws:bedrock:${var.llm_region}:${local.account}:project/default",
+    ]
+  }
   statement {
     actions   = ["ssm:GetParameter"]
     resources = ["arn:aws:ssm:${var.region}:${local.account}:parameter${local.params}/*"]
@@ -104,7 +118,12 @@ resource "aws_ssm_parameter" "app_env" {
     COGNITO_USER_POOL_ID = aws_cognito_user_pool.main.id
     COGNITO_CLIENT_ID    = aws_cognito_user_pool_client.web.id
     COGNITO_DOMAIN       = local.login_domain
+    LLM_PROVIDER         = "bedrock"
+    LLM_API              = var.llm_api
     LLM_MODEL            = var.llm_model
+    LLM_REASONING        = var.llm_reasoning
+    LLM_TIMEOUT          = "120"
+    BEDROCK_REGION       = var.llm_region
     LLM_MAX_DAILY_WAIT   = "0"
     RETRIEVAL_MODE       = "hybrid"
     FINCO_CRITIC         = "0"

@@ -37,7 +37,7 @@ jobs:
       - uses: actions/setup-python@v6
         with: { python-version: "3.13", cache: pip }
       - run: pip install -r requirements-web-dev.txt
-      - run: pytest -q tests/web
+      - run: pytest -q tests/web tests/test_llm_responses.py
         env: { TEST_DATABASE_URL: "postgresql://postgres:test@localhost:5432/postgres" }
 
   frontend:

@@ -1,7 +1,11 @@
 """LLM giả tương thích OpenAI, để thử giao diện và test tải mà không tốn tiền. KHÔNG phải AI.
 
-    python scripts/fake_llm.py            # cổng 8200; đặt GROQ_BASE_URL=http://127.0.0.1:8200/v1
+    python scripts/fake_llm.py            # cổng 8200; đặt GROQ_API_KEY=fake GROQ_BASE_URL=http://127.0.0.1:8200/v1
     FAKE_LLM_DELAY=2 FAKE_LLM_429=0.2     # độ trễ mỗi lần gọi (giây), tỷ lệ trả lỗi quá tải
+
+Có cả hai kiểu API. Kiểu Responses (LLM_API=responses) từ chối những gì mô hình suy luận từ chối: có temperature,
+hoặc gửi lại lời gọi tool mà thiếu phần suy luận đi kèm. Để thử cả đường Bedrock: LLM_PROVIDER=bedrock và
+AWS_BEDROCK_BASE_URL=http://127.0.0.1:8200/v1.
 
 Thẩm định: đi đúng trình tự tool rồi kết luận bằng cách so DTI với trần đọc được trong CP-01 (chỉ xét DTI).
 Hỏi đáp: tra một lần rồi chép lại đoạn đầu tiên.
@@ -79,7 +83,59 @@ async def chat(request: Request) -> JSONResponse:
         "usage": {"prompt_tokens": prompt, "completion_tokens": 50, "total_tokens": prompt + 50}})
 
 
-app = Starlette(routes=[Route("/v1/chat/completions", chat, methods=["POST"])])
+def check_responses(body: dict) -> str | None:
+    """Lý do từ chối yêu cầu, hoặc None nếu hợp lệ."""
+    if "temperature" in body or "top_p" in body:
+        return "Unsupported parameter: 'temperature' is not supported with this model."
+    if body.get("store") is not False:
+        return "store phải là false"
+    calls, thinking = set(), False
+    for item in body["input"]:
+        kind = item.get("type", "message")
+        if kind == "reasoning":
+            if not str(item.get("encrypted_content", "")).startswith("enc_"):
+                return "reasoning thiếu encrypted_content"
+            thinking = True
+        elif kind == "function_call":
+            if not thinking:
+                return "function_call was provided without its required 'reasoning' item"
+            calls.add(item["call_id"])
+        elif kind == "function_call_output":
+            if item["call_id"] not in calls:
+                return f"No tool call found for function call output with call_id {item['call_id']}."
+            thinking = False
+    return None
+
+
+async def responses(request: Request) -> JSONResponse:
+    body = await request.json()
+    await asyncio.sleep(DELAY)
+    if random.random() < ERROR_RATE:
+        return JSONResponse({"error": {"message": "Too many tokens, please wait before trying again."}}, 429, {"retry-after": "1"})
+    if problem := check_responses(body):
+        return JSONResponse({"error": {"message": problem, "type": "invalid_request_error"}}, 400)
+    messages = [{"role": "tool", "content": i["output"]} if i.get("type") == "function_call_output" else i
+                for i in body["input"] if i.get("role") or i.get("type") == "function_call_output"]
+    turn = next_turn(messages, {t["name"] for t in body.get("tools", [])})
+    uid = uuid.uuid4().hex[:8]
+    if isinstance(turn, str):
+        item = {"id": f"msg_{uid}", "type": "message", "role": "assistant", "status": "completed",
+                "content": [{"type": "output_text", "text": turn, "annotations": []}]}
+    else:
+        name, args = turn
+        item = {"id": f"fc_{uid}", "type": "function_call", "status": "completed", "call_id": f"call_{uid}", "name": name,
+                "arguments": json.dumps({"thought": "kịch bản", **args}, ensure_ascii=False)}
+    prompt = sum(len(str(m.get("content") or "")) for m in messages) // 3
+    return JSONResponse({
+        "id": f"resp_{uid}", "object": "response", "created_at": 0, "model": body["model"], "status": "completed", "error": None,
+        "incomplete_details": None, "tool_choice": "auto", "tools": [], "parallel_tool_calls": True,
+        "output": [{"id": f"rs_{uid}", "type": "reasoning", "summary": [], "encrypted_content": f"enc_{uid}"}, item],
+        "usage": {"input_tokens": prompt, "input_tokens_details": {"cached_tokens": prompt // 2}, "output_tokens": 80,
+                  "output_tokens_details": {"reasoning_tokens": 30}, "total_tokens": prompt + 80}})
+
+
+app = Starlette(routes=[Route("/v1/chat/completions", chat, methods=["POST"]),
+                        Route("/v1/responses", responses, methods=["POST"])])
 
 if __name__ == "__main__":
     uvicorn.run(app, host="127.0.0.1", port=8200, log_level="warning")

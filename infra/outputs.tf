@@ -7,4 +7,3 @@ output "instance_id" { value = aws_instance.app.id }
 output "db_id" { value = aws_db_instance.main.identifier }
 output "user_pool_id" { value = aws_cognito_user_pool.main.id }
 output "build_project" { value = aws_codebuild_project.images.name }
-output "groq_parameter" { value = "${local.params}/GROQ_API_KEY" }

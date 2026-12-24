@@ -145,11 +145,15 @@ class Usage:
         prompt_tokens: Tổng token đầu vào.
         completion_tokens: Tổng token đầu ra.
         max_prompt: Số token đầu vào lớn nhất của một lần gọi.
+        cached_tokens: Phần của prompt_tokens đọc từ bộ nhớ đệm (tính giá rẻ hơn).
+        reasoning_tokens: Phần của completion_tokens dùng để suy luận.
     """
     calls: int
     prompt_tokens: int
     completion_tokens: int
     max_prompt: int
+    cached_tokens: int = 0
+    reasoning_tokens: int = 0
 
 
 @dataclass

@@ -30,7 +30,11 @@ PROMPTS_DIR = REPO_ROOT / "prompts"
 DEFAULT_BASE_URL = "https://api.groq.com/openai/v1"
 DEFAULT_MODEL = os.getenv("LLM_MODEL", "openai/gpt-oss-120b")
 DEFAULT_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "2000"))  # hạ xuống khi server có ngữ cảnh nhỏ (vLLM 8k)
-DEFAULT_TIMEOUT = 60.0    # giây cho một lần gọi, để một lần treo không làm treo cả lượt
+DEFAULT_TIMEOUT = float(os.getenv("LLM_TIMEOUT", "60"))  # giây cho một lần gọi, để một lần treo không làm treo cả lượt
+DEFAULT_BEDROCK_REGION = "ap-south-1"
+# Chỉ dùng với LLM_API=responses: token suy luận tính chung vào giới hạn đầu ra nên phải chừa thêm chỗ.
+REASONING_RESERVE = int(os.getenv("LLM_REASONING_RESERVE", "6000"))
+REASONING_EFFORTS = ("none", "low", "medium", "high", "xhigh", "max")
 MAX_RETRY_AFTER = 60.0    # Retry-After lớn hơn mức này thì chỉ chờ tối đa bằng mức này
 # Hết hạn mức TOKEN/NGÀY (TPD): thử lại sau vài giây vô ích. Server báo rõ "try again in 9m15s" nên chờ
 # đúng thời gian đó (không đốt lần retry), nhưng không chờ quá MAX_DAILY_WAIT: lâu hơn thì dừng ngay.
@@ -93,6 +97,8 @@ class ChatTurn:
     tool_calls: list[ToolCall] = field(default_factory=list)
     usage: Usage = field(default_factory=lambda: Usage(0, 0, 0, 0))
     finish_reason: Optional[str] = None
+    # Nguyên các mục model trả về (chỉ với Responses API), gồm phần suy luận đã mã hóa phải gửi lại ở lượt sau.
+    response_items: Optional[list[dict[str, Any]]] = None
 
     def __iter__(self):
         """Cho phép unpack kiểu tuple: content, usage = call_llm(...) khi chat văn bản."""
@@ -114,6 +120,8 @@ class ChatTurn:
                 }
                 for tc in self.tool_calls
             ]
+        if self.response_items:
+            msg["response_items"] = self.response_items
         return msg
     
 _CRITIC_CLIENT: Optional[OpenAI] = None
@@ -150,6 +158,41 @@ def critic_default_model() -> Optional[str]:
     return None
 
 
+def llm_api(profile: Optional[str] = None) -> str:
+    """Kiểu API để gọi: 'chat' (Chat Completions, mặc định) hoặc 'responses'. Critic có endpoint riêng luôn dùng 'chat'."""
+    if profile == "critic" and critic_endpoint() is not None:
+        return "chat"
+    api = os.getenv("LLM_API", "").strip().lower() or "chat"
+    if api not in ("chat", "responses"):
+        raise ValueError(f"LLM_API phải là 'chat' hoặc 'responses', không phải {api!r}.")
+    return api
+
+
+def _bedrock_client() -> OpenAI:
+    """Client gọi Amazon Bedrock. SDK ký từng yêu cầu bằng quyền AWS của máy (phiên đăng nhập hoặc IAM role),
+    nên không có khóa nào để lưu hay hết hạn. Có AWS_BEARER_TOKEN_BEDROCK thì SDK dùng khóa đó."""
+    from openai.providers import bedrock
+
+    region = (os.getenv("BEDROCK_REGION") or os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION")
+              or DEFAULT_BEDROCK_REGION)
+    options: dict[str, Any] = {}
+    if not os.getenv("AWS_BEARER_TOKEN_BEDROCK"):
+        try:
+            from botocore.exceptions import BotoCoreError
+            from botocore.session import Session
+        except ImportError:
+            raise ValueError('LLM_PROVIDER=bedrock cần botocore: pip install "openai[bedrock]".') from None
+        try:
+            credentials = Session().get_credentials()
+        except BotoCoreError as e:
+            raise ValueError(f"Không lấy được quyền AWS ({e}). Đăng nhập lại bằng `aws login`.") from e
+        if credentials is None:
+            raise ValueError("Chưa đăng nhập AWS: chạy `aws login` và đặt AWS_PROFILE (xem deploy/HUONG_DAN.md).")
+        options["credential_provider"] = lambda: credentials  # botocore tự làm mới khi gần hết hạn
+
+    return OpenAI(provider=bedrock(endpoint="runtime", region=region, **options), max_retries=0, timeout=DEFAULT_TIMEOUT)
+
+
 def get_client(profile: Optional[str] = None) -> OpenAI:
     """profile='critic': client riêng cho Critic nếu có cấu hình (critic_endpoint), không thì dùng chung."""
     global _CLIENT, _CRITIC_CLIENT
@@ -159,6 +202,9 @@ def get_client(profile: Optional[str] = None) -> OpenAI:
             if _CRITIC_CLIENT is None:
                 _CRITIC_CLIENT = OpenAI(api_key=ep[0], base_url=ep[1], max_retries=0, timeout=DEFAULT_TIMEOUT)
             return _CRITIC_CLIENT
+
+    if _CLIENT is None and os.getenv("LLM_PROVIDER", "").strip().lower() == "bedrock":
+        _CLIENT = _bedrock_client()
 
     if _CLIENT is None:
         api_key = os.getenv("GROQ_API_KEY") or os.getenv("OPENAI_API_KEY")
@@ -184,6 +230,8 @@ def merge_usage(*usages: Usage) -> Usage:
         prompt_tokens=sum(u.prompt_tokens for u in usages),
         completion_tokens=sum(u.completion_tokens for u in usages),
         max_prompt=max((u.max_prompt for u in usages), default=0),
+        cached_tokens=sum(u.cached_tokens for u in usages),
+        reasoning_tokens=sum(u.reasoning_tokens for u in usages),
     )
 
 def load_prompt(filename: str) -> str:
@@ -223,6 +271,7 @@ def _create_with_retry(
     initial_delay: float = 1.0,
     max_delay: float = 20.0,
     profile: Optional[str] = None,
+    api: str = "chat",
 ):
     # Khởi tạo Client LLM
     client = get_client(profile) if profile else get_client()
@@ -235,7 +284,7 @@ def _create_with_retry(
     while attempt <= max_retries:
 
         try:
-            return client.chat.completions.create(**request)
+            return client.responses.create(**request) if api == "responses" else client.chat.completions.create(**request)
         
         # Lỗi UnRetry
         except _NO_RETRY as e:
@@ -291,6 +340,101 @@ def _create_with_retry(
     raise RuntimeError("Gọi LLM thất bại: vòng lặp kết thúc bất thường.")
 
 
+def _detail(usage: Any, group: str, name: str) -> int:
+    return getattr(getattr(usage, group, None), name, 0) or 0
+
+
+# --------------------------------------------------------------------------- Responses API
+def _to_responses_input(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Đổi lịch sử hội thoại kiểu Chat Completions sang các mục đầu vào của Responses API."""
+    items: list[dict[str, Any]] = []
+    for m in messages:
+        if m["role"] == "tool":
+            items.append({"type": "function_call_output", "call_id": m["tool_call_id"], "output": m["content"]})
+        elif m.get("response_items"):
+            items.extend(m["response_items"])
+        else:
+            if m.get("content"):
+                items.append({"role": m["role"], "content": m["content"]})
+            for tc in m.get("tool_calls") or []:
+                items.append({"type": "function_call", "call_id": tc["id"],
+                              "name": tc["function"]["name"], "arguments": tc["function"]["arguments"]})
+    return items
+
+
+def _to_responses_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    # strict=False: giữ cách kiểm tra tham số như Chat Completions (mặc định của Responses là strict).
+    return [{"type": "function", "strict": False, **t["function"]} for t in tools]
+
+
+def _call_responses(
+    messages: list[dict[str, Any]],
+    tools: Optional[list[dict[str, Any]]],
+    model: str,
+    max_tokens: int,
+    timeout: float,
+    **retry: Any,
+) -> ChatTurn:
+    """Một lượt gọi qua Responses API. Không gửi temperature: mô hình suy luận từ chối tham số này."""
+    effort = os.getenv("LLM_REASONING", "").strip().lower() or "low"
+    if effort not in REASONING_EFFORTS:
+        raise ValueError(f"LLM_REASONING phải là một trong {', '.join(REASONING_EFFORTS)}, không phải {effort!r}.")
+
+    request: dict[str, Any] = {
+        "model": model,
+        "input": _to_responses_input(messages),
+        "max_output_tokens": max_tokens + (0 if effort == "none" else REASONING_RESERVE),
+        "reasoning": {"effort": effort},
+        "store": False,  # mặc định của API là lưu nội dung 30 ngày
+        "include": ["reasoning.encrypted_content"],
+        "timeout": timeout,
+    }
+    if tools:
+        request["tools"] = _to_responses_tools(tools)
+        request["tool_choice"] = "auto"
+
+    response = _create_with_retry(request, api="responses", **retry)
+
+    if response.status == "failed":
+        raise EmptyResponseError(f"LLM báo lỗi khi đang trả lời: {getattr(response.error, 'message', 'không rõ')}")
+
+    reason = getattr(response.incomplete_details, "reason", None) if response.status == "incomplete" else None
+    cut = reason == "max_output_tokens"
+    if cut:
+        print("[llm] Cảnh báo: phản hồi bị cắt do hết giới hạn token đầu ra.", file=sys.stderr)
+
+    texts, tool_calls = [], []
+    for item in response.output:
+        if item.type == "message":
+            texts += [getattr(part, "text", None) or getattr(part, "refusal", None) or "" for part in item.content]
+        elif item.type == "function_call" and item.status != "incomplete":  # lời gọi bị cắt dở không dùng được
+            tool_calls.append(ToolCall(id=item.call_id, name=item.name, arguments=item.arguments or "{}"))
+    content = "".join(texts).strip()
+
+    if not content and not tool_calls:
+        hint = " (bị cắt, hãy tăng LLM_MAX_TOKENS hoặc LLM_REASONING_RESERVE)" if cut else ""
+        raise EmptyResponseError(f"LLM trả về nội dung rỗng, trạng thái {response.status!r}, lý do {reason!r}{hint}.")
+
+    u = response.usage
+    prompt = getattr(u, "input_tokens", 0) or 0
+    return ChatTurn(
+        content=content,
+        tool_calls=tool_calls,
+        usage=Usage(
+            calls=1, prompt_tokens=prompt, completion_tokens=getattr(u, "output_tokens", 0) or 0, max_prompt=prompt,
+            cached_tokens=_detail(u, "input_tokens_details", "cached_tokens"),
+            reasoning_tokens=_detail(u, "output_tokens_details", "reasoning_tokens"),
+        ),
+        finish_reason="length" if cut else reason or ("tool_calls" if tool_calls else "stop"),
+        response_items=[i.model_dump(mode="json", exclude_none=True) for i in response.output
+                        if getattr(i, "status", None) != "incomplete"],
+    )
+
+
+# Bedrock trả phần suy luận của gpt-oss ngay trong nội dung, bọc bằng thẻ này. Thẻ không đóng = bị cắt giữa lúc suy luận.
+_REASONING_TAG = re.compile(r"<reasoning>.*?(?:</reasoning>|\Z)", re.DOTALL)
+
+
 def call_llm(
     messages: list[dict[str, Any]],            
     tools: Optional[list[dict[str, Any]]] = None, 
@@ -309,8 +453,18 @@ def call_llm(
     if profile == "critic" and not model and critic_endpoint() is not None:
         model = critic_default_model()
 
+    model = model or os.getenv("LLM_MODEL") or DEFAULT_MODEL
+
+    if llm_api(profile) == "responses":
+        if stop:
+            raise ValueError("Responses API không hỗ trợ tham số stop.")
+        return _call_responses(
+            messages, tools, model, max_tokens, timeout,
+            max_retries=max_retries, initial_delay=initial_delay, max_delay=max_delay, profile=profile,
+        )
+
     request: dict[str, Any] = {
-        "model": model or os.getenv("LLM_MODEL") or DEFAULT_MODEL,
+        "model": model,
         "messages": messages,
         "temperature": temperature,
         "max_tokens": max_tokens,
@@ -334,7 +488,7 @@ def call_llm(
     
     choice = response.choices[0]
     message = choice.message
-    content = (message.content or "").strip()
+    content = _REASONING_TAG.sub("", message.content or "").strip()
 
     if getattr(choice, "finish_reason", None) == "length":
         print("[llm] Cảnh báo: phản hồi bị cắt do max_tokens (finish_reason='length').", file=sys.stderr)
@@ -360,7 +514,9 @@ def call_llm(
     u = getattr(response, "usage", None)
     prompt = getattr(u, "prompt_tokens", 0) if u else 0
     completion = getattr(u, "completion_tokens", 0) if u else 0
-    usage = Usage(calls=1, prompt_tokens=prompt, completion_tokens=completion, max_prompt=prompt)
+    usage = Usage(calls=1, prompt_tokens=prompt, completion_tokens=completion, max_prompt=prompt,
+                  cached_tokens=_detail(u, "prompt_tokens_details", "cached_tokens"),
+                  reasoning_tokens=_detail(u, "completion_tokens_details", "reasoning_tokens"))
 
     return ChatTurn(
         content=content,

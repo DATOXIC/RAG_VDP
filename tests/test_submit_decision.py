@@ -4,6 +4,7 @@ Chạy từ thư mục gốc repo:
     python -m unittest tests.test_submit_decision -v
 """
 
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -77,6 +78,33 @@ class DtiRequiredBeforeDecision(unittest.TestCase):
     def test_decisions_before_dti_step_need_no_calc_dti(self):
         with isolated_db_sandbox():
             self.assertTrue(self.submit("APP-003", "reject", ["OVERDUE"]).startswith("Thành công"))
+
+
+class MissingDocsBlockDecision(unittest.TestCase):
+    """CP-02 mục 5.2: thiếu chứng từ thì không được duyệt, chuyển cấp hay từ chối vì DTI, dù AI nói gì."""
+
+    def setUp(self):
+        tools._DTI_DONE.clear()
+        self.addCleanup(tools._DTI_DONE.clear)
+
+    def test_blocked_until_need_info(self):
+        with isolated_db_sandbox():
+            tools.calc_dti("APP-005", "0.155")
+            for decision, codes in (("approve", ["APPROVED"]), ("escalate", ["ESCALATE_MANAGER"]),
+                                    ("reject", ["DTI_EXCEEDED"])):
+                out = tools.submit_decision("APP-005", decision, "Lý do", ["CP-01 v1"], codes)
+                self.assertTrue(out.startswith("Error:") and "SK_TK_6T" in out, (decision, out))
+            self.assertTrue(tools.get_decision("APP-005").startswith("Error:"))  # chưa ghi gì
+            out = tools.submit_decision("APP-005", "need_info", "Thiếu sao kê", ["CP-02 v1"], ["MISSING_DOCS"])
+            self.assertTrue(out.startswith("Thành công"), out)
+
+    def test_rule_matches_expected_decisions(self):
+        expected = json.loads((REPO_ROOT / "tests" / "expected_decisions.json").read_text(encoding="utf-8"))
+        rows = [e for e in (expected.values() if isinstance(expected, dict) else expected) if isinstance(e, dict)]
+        with isolated_db_sandbox():
+            for e in rows:
+                self.assertEqual(tools.missing_docs(tools.db.get_application(e["app_id"])), e.get("missing_docs") or [], e["app_id"])
+
 
 class TestSmartTools(unittest.TestCase):
     """Kiểm tra các tiện ích thông minh trong tools.py: tự động gán ngày nộp và căn cứ CP-05."""

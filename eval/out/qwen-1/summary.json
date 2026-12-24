@@ -1,0 +1,69 @@
+{
+  "questions": 37,
+  "passed": 34,
+  "pass_rate": 91.9,
+  "run_success_rate": 100.0,
+  "decision_accuracy": 95.7,
+  "root_cause_accuracy": 95.7,
+  "read_after_write_rate": 100.0,
+  "numbers_accuracy": 100.0,
+  "correct_refusal_rate": 75.0,
+  "false_refusal_rate": 0.0,
+  "faithfulness_rule_rate": 100.0,
+  "tool_error_rate": 0.8,
+  "avg_tool_calls": 6.65,
+  "avg_llm_calls": 6.97,
+  "total_prompt_tokens": 1043330,
+  "total_completion_tokens": 27422,
+  "total_cached_tokens": 490864,
+  "total_reasoning_tokens": 0,
+  "underwrite_p95_seconds": 33.4,
+  "max_prompt_tokens": 6709,
+  "by_type": {
+    "tra cứu": {
+      "n": 2,
+      "passed": 2
+    },
+    "tổng hợp": {
+      "n": 2,
+      "passed": 2
+    },
+    "phiên bản": {
+      "n": 2,
+      "passed": 2
+    },
+    "tính toán": {
+      "n": 2,
+      "passed": 2
+    },
+    "thiếu dữ liệu": {
+      "n": 2,
+      "passed": 2
+    },
+    "no_answer": {
+      "n": 4,
+      "passed": 3
+    },
+    "hành động": {
+      "n": 2,
+      "passed": 2
+    },
+    "hồ sơ": {
+      "n": 21,
+      "passed": 19
+    }
+  },
+  "log_file": "logs/eval_20261224_040704.jsonl",
+  "model": "qwen.qwen3-235b-a22b-2507-v1:0",
+  "generated_at": "2026-12-24T04:22:16",
+  "verifier": {
+    "total_cases": 23,
+    "pass_count": 21,
+    "overall_pass_rate": 91.3,
+    "decision_accuracy": 95.65,
+    "root_cause_accuracy": 95.65,
+    "citation_recall_avg": 98.17,
+    "trace_valid_rate": 100.0,
+    "math_valid_rate": 100.0
+  }
+}

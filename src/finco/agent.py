@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import re
+import time
 import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
@@ -262,6 +263,7 @@ class Agent:
 
         query = question or f"Hãy thẩm định hồ sơ {app_id} theo quy trình chính sách FinCo và ghi nhận quyết định vào hệ thống."
         
+        started = time.monotonic()
         result = AgentRunResult(
             app_id=app_id, 
             run_id=f"{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}",
@@ -361,7 +363,7 @@ class Agent:
             question_id=result.question_id,
             step=result.trace[-1].step if result.trace else 0, 
             tool=ANSWER_TOOL,
-            args={"success": result.success, "error": result.error_message},
+            args={"success": result.success, "error": result.error_message, "seconds": round(time.monotonic() - started, 1)},
             result=result.final_answer or result.error_message or "", 
             usage=result.usage,
         )

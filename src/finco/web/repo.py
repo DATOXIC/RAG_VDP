@@ -20,7 +20,7 @@ LEASE_SECONDS = 120
 MAX_ATTEMPTS = 3
 
 RUN_COLUMNS = ("id, kind, app_id, question, requested_by, status, attempt, model, answer, error_code, llm_calls, "
-               "prompt_tokens, completion_tokens, created_at, started_at, finished_at")
+               "prompt_tokens, completion_tokens, cached_tokens, reasoning_tokens, created_at, started_at, finished_at")
 
 
 class LimitExceeded(Exception):
@@ -199,8 +199,10 @@ class Repo:
                       error_code = %(code)s, error_detail = %(detail)s,
                       llm_calls = llm_calls + %(calls)s, prompt_tokens = prompt_tokens + %(prompt)s,
                       completion_tokens = completion_tokens + %(completion)s,
+                      cached_tokens = cached_tokens + %(cached)s, reasoning_tokens = reasoning_tokens + %(reasoning)s,
                       available_at = now() + make_interval(secs => %(retry)s),
                       finished_at = CASE WHEN %(status)s = 'queued' THEN NULL ELSE now() END
                WHERE id = %(id)s AND attempt = %(attempt)s AND status = 'running'""",
             {"status": status, "model": model, "answer": answer.replace("\x00", "") or None, "code": error_code, "detail": clean,
-             "calls": usage.calls, "prompt": usage.prompt_tokens, "completion": usage.completion_tokens, "retry": retry_in}, run)
+             "calls": usage.calls, "prompt": usage.prompt_tokens, "completion": usage.completion_tokens,
+             "cached": usage.cached_tokens, "reasoning": usage.reasoning_tokens, "retry": retry_in}, run)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -34,7 +35,7 @@ _DASHES = str.maketrans({c: "-" for c in "‐‑‒–—−"})
 def normalize(text: str) -> str:
     """Đưa văn bản về dạng so khớp được: chữ thường, bỏ **, 5.347.909 -> 5347909, 15,5 -> 15.5."""
     t = unicodedata.normalize("NFC", text or "").translate(_DASHES).lower().replace("*", "")
-    t = re.sub(r"(?<=\d)[.,](?=\d{3}(?!\d))", "", t)  # dấu phân cách hàng nghìn
+    t = re.sub(r"(?<=\d)[.,\u00a0\u2009\u202f](?=\d{3}(?!\d))", "", t)  # dấu phân cách hàng nghìn, gồm khoảng trắng hẹp
     t = re.sub(r"(?<=\d),(?=\d)", ".", t)             # dấu phẩy thập phân
     t = re.sub(r"\s*%", "%", t)
     return re.sub(r"\s+", " ", t).strip()
@@ -80,6 +81,7 @@ class RunRecord:
     success: bool = False
     error: Optional[str] = None
     complete: bool = False       # False = log thiếu dòng __answer__ (chạy dở)
+    seconds: Optional[float] = None  # thời gian cả lượt; None với log cũ
 
 
 def records_from_log(path: Path) -> dict[str, RunRecord]:
@@ -109,11 +111,14 @@ def records_from_log(path: Path) -> dict[str, RunRecord]:
                     prompt_tokens=int(u.get("prompt_tokens", 0)),
                     completion_tokens=int(u.get("completion_tokens", 0)), 
                     max_prompt=int(u.get("max_prompt", 0)),
+                    cached_tokens=int(u.get("cached_tokens", 0)),
+                    reasoning_tokens=int(u.get("reasoning_tokens", 0)),
                 )
 
                 args = row.get("args") or {}
                 rec.success = bool(args.get("success"))
                 rec.error = args.get("error")
+                rec.seconds = args.get("seconds")
                 rec.complete = True
             else:
                 rec.trace.append(row)
@@ -146,6 +151,9 @@ class QuestionScore:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     max_prompt: int = 0
+    cached_tokens: int = 0
+    reasoning_tokens: int = 0
+    seconds: Optional[float] = None
     error: str = ""
     notes: str = ""
 
@@ -169,6 +177,9 @@ def score_question(case: TestCase, rec: RunRecord, expected: Optional[ExpectedDe
         prompt_tokens=rec.usage.prompt_tokens,
         completion_tokens=rec.usage.completion_tokens, 
         max_prompt=rec.usage.max_prompt,
+        cached_tokens=rec.usage.cached_tokens,
+        reasoning_tokens=rec.usage.reasoning_tokens,
+        seconds=rec.seconds,
         error=rec.error or ("" if rec.complete else "log thiếu dòng __answer__ (câu chạy dở)"),
     )
 
@@ -242,6 +253,8 @@ def summarize(scores: list[QuestionScore]) -> dict[str, Any]:
     actions = [s for s in scores if s.decision_ok is not None]
     no_answer = [s for s in scores if s.refusal_expected]
     calls = sum(s.tool_calls for s in scores)
+    # p95 theo hạng gần nhất, chỉ tính lượt chạy xong; None nếu log không ghi thời gian.
+    times = sorted(s.seconds for s in actions if s.success and s.seconds is not None)
     by_type: dict[str, dict[str, Any]] = {}
     for s in scores:
         t = by_type.setdefault(s.type, {"n": 0, "passed": 0})
@@ -265,6 +278,9 @@ def summarize(scores: list[QuestionScore]) -> dict[str, Any]:
         "avg_llm_calls": round(sum(s.llm_calls for s in scores) / len(scores), 2) if scores else None,
         "total_prompt_tokens": sum(s.prompt_tokens for s in scores),
         "total_completion_tokens": sum(s.completion_tokens for s in scores),
+        "total_cached_tokens": sum(s.cached_tokens for s in scores),
+        "total_reasoning_tokens": sum(s.reasoning_tokens for s in scores),
+        "underwrite_p95_seconds": times[math.ceil(0.95 * len(times)) - 1] if times else None,
         "max_prompt_tokens": max((s.max_prompt for s in scores), default=0),
         "by_type": by_type,
     }
