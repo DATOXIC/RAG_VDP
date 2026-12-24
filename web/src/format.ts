@@ -2,8 +2,10 @@ import type { Decision, Step } from "./api";
 
 export const vnd = (n: number) => new Intl.NumberFormat("vi-VN").format(n) + " đ";
 export const day = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
-export const time = (iso: string) =>
-  new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" }).format(new Date(iso));
+export const time = (iso: string) => {
+  const d = new Date(iso), two = (n: number) => String(n).padStart(2, "0");
+  return `${two(d.getDate())}/${two(d.getMonth() + 1)} ${two(d.getHours())}:${two(d.getMinutes())}`;
+};
 
 export const DECISION: Record<Decision, string> = {
   approve: "Duyệt", reject: "Từ chối", escalate: "Chuyển cấp trên", need_info: "Cần bổ sung",
@@ -36,11 +38,47 @@ export function sources(result: string): Source[] {
   return [...result.matchAll(/^\[(CP-\d+) (v\d+) · (\d{4}-\d{2}-\d{2})\]$/gm)].map(([, doc, version, from]) => ({ doc, version, from }));
 }
 
-/** Phần trăm DTI trong kết quả calc_dti: "(DTI): 0.4709 (47.09%)". */
-export function dti(steps: Step[]): string | null {
-  const hit = steps.findLast((s) => s.tool === "calc_dti" && !s.result.startsWith("Error"));
-  return hit?.result.match(/\(DTI\): [\d.]+ \(([\d.]+)%\)/)?.[1].replace(".", ",") ?? null;
+/** Nội dung chính sách AI đã đọc trong lượt chạy, theo khóa "CP-01 v2". Mỗi đoạn chỉ giữ một lần. */
+export function excerpts(steps: Step[]): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const s of steps) {
+    if (s.tool !== "search_policy" || isRefused(s)) continue;
+    const parts = s.result.split(/^\[(CP-\d+ v\d+) · \d{4}-\d{2}-\d{2}\]$/m);
+    for (let i = 1; i < parts.length; i += 2) {
+      const text = parts[i + 1].trim(), old = found.get(parts[i]);
+      if (!old?.includes(text)) found.set(parts[i], old ? `${old}\n\n${text}` : text);
+    }
+  }
+  return found;
 }
+
+export const isRefused = (s: Step) => s.result.startsWith("Error");
+
+export type Figures = { payment: number; income: number; debt: number; total: number; ratio: number };
+
+/** Các con số trong lần calc_dti thành công cuối cùng. */
+export function figures(steps: Step[]): Figures | null {
+  const text = steps.findLast((s) => s.tool === "calc_dti" && !isRefused(s))?.result ?? "";
+  const amount = (label: string) => Number(text.match(new RegExp(`^- ${label}.*?: ([\\d,]+) VNĐ`, "m"))?.[1].replaceAll(",", "") ?? NaN);
+  const f = {
+    payment: amount("Khoản trả hàng tháng"), income: amount("Thu nhập đủ điều kiện"), debt: amount("Nghĩa vụ nợ hiện tại"),
+    total: amount("Tổng nghĩa vụ nợ"), ratio: Number(text.match(/\(DTI\): [\d.]+ \(([\d.]+)%\)/)?.[1] ?? NaN),
+  };
+  return Object.values(f).every(Number.isFinite) ? f : null;
+}
+
+/** Trần DTI (%) ghi trong CP-01 mà AI đã đọc. Đọc phải hai phiên bản thì chỉ tin phiên bản được trích dẫn. */
+export function ceiling(steps: Step[], cited: string[] = []): number | null {
+  const read = [...excerpts(steps)].flatMap(([key, text]) => {
+    const cap = key.startsWith("CP-01 ") && text.match(/DTI\) tối đa được phép là \*\*(\d+)%\*\*/);
+    return cap ? [{ key, cap: Number(cap[1]) }] : [];
+  });
+  return (read.find((r) => cited.includes(r.key)) ?? (read.length === 1 ? read[0] : undefined))?.cap ?? null;
+}
+
+export const percent = (n: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(n) + "%";
+/** Hai chữ cái đầu của phần tên đệm và tên: "Nguyễn Minh An" thành "MA". */
+export const initials = (name: string) => name.trim().split(/\s+/).slice(-2).map((w) => w[0]).join("").toUpperCase();
 
 export function describe(step: Step): string {
   const a = step.args;

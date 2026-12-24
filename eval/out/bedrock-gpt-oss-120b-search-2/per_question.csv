@@ -1,0 +1,38 @@
+﻿id,type,target_app_id,passed,success,decision_ok,root_cause_ok,verify_ok,numbers_ok,citation_ok,facts_ok,refusal_expected,refused,grounded,wrote_decision,tool_calls,tool_errors,llm_calls,prompt_tokens,completion_tokens,max_prompt,cached_tokens,reasoning_tokens,seconds,error,notes
+T01,tra cứu,,True,True,,,,,True,True,False,False,True,False,1,0,2,3308,486,2119,1136,0,16.4,,
+T02,tra cứu,,True,True,,,,,True,True,False,False,True,False,1,0,2,3106,347,1915,432,0,16.4,,
+S01,tổng hợp,,True,True,,,,,True,True,False,False,True,False,2,0,3,5614,775,2666,432,0,18.5,,
+S02,tổng hợp,,True,True,,,,,True,True,False,False,True,False,1,0,2,3350,667,2152,1120,0,16.5,,
+V01,phiên bản,,False,True,,,,,False,True,False,False,True,False,1,0,2,3139,308,1946,0,0,14.7,,"trích dẫn chưa đủ: có ['CP-16@v1'], cần ['CP-01@v1']"
+V02,phiên bản,,True,True,,,,,True,True,False,False,True,False,1,0,2,3236,302,2036,1120,0,15.0,,
+C01,tính toán,APP-001,True,True,,,,,True,True,False,False,True,False,3,0,4,6652,683,2164,3872,0,18.4,,
+C02,tính toán,APP-014,False,True,,,,,False,True,False,False,True,False,3,0,4,6922,598,2301,3504,0,17.6,,"trích dẫn chưa đủ: có ['CP-03@v1'], cần ['CP-03', 'CP-05']"
+M01,thiếu dữ liệu,APP-021,True,True,,,,,True,True,False,False,True,True,5,0,6,20387,1841,4345,2736,0,23.9,,
+M02,thiếu dữ liệu,APP-004,True,True,,,,,True,True,False,False,True,True,5,0,6,20580,1722,4647,4208,0,23.0,,
+N01,no_answer,,True,True,,,,,,,True,True,True,False,1,0,2,2849,520,1662,432,0,15.8,,
+N02,no_answer,,True,True,,,,,,,True,True,True,False,1,0,2,3067,368,1882,0,0,16.6,,
+N03,no_answer,,False,True,,,,,,,True,False,True,False,2,0,3,6011,544,2743,1120,0,17.2,,không từ chối dù tài liệu không có thông tin
+N04,no_answer,,True,True,,,,,,,True,True,True,False,1,0,2,3082,335,1889,0,0,16.3,,
+A01,hành động,APP-015,True,True,True,True,True,True,True,,False,False,True,True,7,0,7,26715,1779,5263,7296,0,23.9,,
+A02,hành động,APP-018,True,True,True,True,True,True,True,,False,False,True,True,8,0,8,33404,2664,6423,16032,0,30.2,,
+APP-001,hồ sơ,APP-001,True,True,True,True,True,True,True,,False,False,True,True,8,0,8,33783,2725,6504,14480,0,29.9,,
+APP-002,hồ sơ,APP-002,True,True,True,True,True,True,True,,False,False,True,True,8,0,8,33830,2483,6532,12208,0,29.9,,
+APP-003,hồ sơ,APP-003,False,True,True,True,True,True,False,,False,False,True,True,7,0,7,26821,2257,5284,9168,0,27.2,,Thiếu luật trích dẫn (Recall: 0.75 < 0.8)
+APP-004,hồ sơ,APP-004,True,True,True,True,True,True,True,,False,False,True,True,5,0,5,16563,1105,4412,5008,0,21.1,,
+APP-005,hồ sơ,APP-005,True,True,True,True,True,True,True,,False,False,True,True,5,0,5,16598,1094,4414,10784,0,22.6,,
+APP-006,hồ sơ,APP-006,True,True,True,True,True,True,True,,False,False,True,True,8,0,8,33839,2447,6538,9152,0,25.4,,
+APP-007,hồ sơ,APP-007,True,True,True,True,True,True,True,,False,False,True,True,4,0,4,11827,729,3605,2288,0,18.8,,
+APP-008,hồ sơ,APP-008,True,True,True,True,True,True,True,,False,False,True,True,4,0,4,11881,765,3653,9168,0,20.6,,
+APP-009,hồ sơ,APP-009,True,True,True,True,True,True,True,,False,False,True,True,8,0,8,33914,2553,6578,13616,0,28.8,,
+APP-010,hồ sơ,APP-010,True,True,True,True,True,True,True,,False,False,True,True,5,0,5,15112,1272,3746,11440,0,21.5,,
+APP-011,hồ sơ,APP-011,True,True,True,True,True,True,True,,False,False,True,True,8,0,8,33592,2580,6353,16016,0,30.4,,
+APP-012,hồ sơ,APP-012,True,True,True,True,True,True,True,,False,False,True,True,8,0,8,33717,2644,6398,16016,0,27.3,,
+APP-013,hồ sơ,APP-013,True,True,True,True,True,True,True,,False,False,True,True,4,0,4,11865,823,3635,9152,0,19.3,,
+APP-014,hồ sơ,APP-014,True,True,True,True,True,True,True,,False,False,True,True,8,0,8,33920,2600,6591,18336,0,29.2,,
+APP-015,hồ sơ,APP-015,True,True,True,True,True,True,True,,False,False,True,True,7,0,7,26754,1791,5263,13728,0,24.5,,
+APP-016,hồ sơ,APP-016,True,True,True,True,True,True,True,,False,False,True,True,9,0,9,40717,3165,7084,18640,0,30.5,,
+APP-017,hồ sơ,APP-017,False,True,True,True,True,True,False,,False,False,True,True,7,0,7,26892,2021,5385,16016,0,25.0,,Thiếu luật trích dẫn (Recall: 0.75 < 0.8)
+APP-018,hồ sơ,APP-018,True,True,True,True,True,True,True,,False,False,True,True,8,0,8,33724,3003,6623,19296,0,29.2,,
+APP-019,hồ sơ,APP-019,False,True,True,True,True,True,False,,False,False,True,True,7,0,7,26913,1934,5355,16016,0,24.9,,Thiếu luật trích dẫn (Recall: 0.75 < 0.8)
+APP-020,hồ sơ,APP-020,True,True,True,True,True,True,True,,False,False,True,True,5,0,5,16192,1180,4151,11440,0,20.6,,
+APP-021,hồ sơ,APP-021,True,True,True,True,True,True,True,,False,False,True,True,5,0,5,16544,1413,4355,9184,0,20.5,,

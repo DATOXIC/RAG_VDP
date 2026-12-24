@@ -1,8 +1,18 @@
-import { useEffect, useRef, useState } from "react";
-import { NavLink, useParams } from "react-router";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, NavLink, useParams } from "react-router";
 import { api, isActive, useGet, useRun, type ApiError, type Application, type ApplicationRow } from "../api";
-import { DECISION, DOC, day, time, vnd } from "../format";
+import { DECISION, DOC, ceiling, day, figures, initials, percent, time, vnd, type Figures } from "../format";
+import { Icon, type IconName } from "../icons";
 import { RunView } from "../RunView";
+
+function Tag({ row }: { row: ApplicationRow }) {
+  const [tone, icon, text]: [string, IconName, string] =
+    isActive(row.run_status) ? ["none", "rerun", "Đang xử lý"]
+      : row.decision ? [row.decision, row.decision, `AI: ${DECISION[row.decision]}`]
+      : row.run_status === "failed" ? ["reject", "failed", "Chạy lỗi"]
+      : ["none", "none", "Chưa thẩm định"];
+  return <span className={`tag ${tone}`}><Icon name={icon} size={11} stroke={3.5} />{text}</span>;
+}
 
 export function Applications() {
   const { appId } = useParams();
@@ -17,32 +27,38 @@ export function Applications() {
 
   return (
     <div className={appId ? "bench has-file" : "bench"}>
-      <aside aria-label="Danh sách hồ sơ">
-        <input type="search" value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} placeholder="Tìm mã hồ sơ hoặc tên" aria-label="Tìm hồ sơ" />
-        {list.error && <p className="alert" role="alert">{list.error.message}</p>}
-        {list.data?.total === 0 && <p className="hint">Không có hồ sơ nào khớp “{q}”.</p>}
-        <ul className="queue" ref={queue}>
+      <aside className="queue" aria-label="Danh sách hồ sơ">
+        <div className="queue-head"><h2>Hồ sơ vay</h2>{list.data && <span className="soft">{list.data.total} hồ sơ</span>}</div>
+        <label className="find">
+          <Icon name="search" />
+          <input type="search" value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} placeholder="Tìm mã hoặc tên" aria-label="Tìm hồ sơ theo mã hoặc tên" />
+        </label>
+        {list.error && <p className="warn" role="alert">{list.error.message}</p>}
+        {list.data?.total === 0 && <p className="soft pad">Không có hồ sơ nào khớp “{q}”. Thử mã như APP-014 hoặc một phần họ tên.</p>}
+        <ul ref={queue}>
           {list.data?.items.map((a) => (
             <li key={a.app_id}>
-              <NavLink to={`/ho-so/${a.app_id}`}>
-                <span className="queue-name">{a.applicant_name}</span>
-                <span className="queue-amount num">{vnd(a.amount)}</span>
-                <span className="queue-meta">{a.app_id}, nộp {day(a.submitted_date)}</span>
-                {a.decision ? <span className={`mark ${a.decision}`}>{DECISION[a.decision]}</span>
-                  : isActive(a.run_status) ? <span className="mark">Đang xử lý</span>
-                  : a.run_status === "failed" ? <span className="mark">Chạy lỗi</span> : null}
+              <NavLink to={`/ho-so/${a.app_id}`} className={({ isActive: on }) => (on ? "item active" : "item")}>
+                <span className="ava" aria-hidden="true">{initials(a.applicant_name)}</span>
+                <span className="item-main">
+                  <b>{a.applicant_name}</b>
+                  <span className="line"><span className="strong">{vnd(a.amount)}</span><span className="soft">{a.app_id}</span></span>
+                  <Tag row={a} />
+                </span>
               </NavLink>
             </li>
           ))}
         </ul>
       </aside>
-      <main>
+      <main className="desk">
         {appId ? <File key={appId} appId={appId} onChange={() => setVersion((v) => v + 1)} />
-          : <p className="hint empty">Chọn một hồ sơ ở danh sách để xem chi tiết và chạy thẩm định.</p>}
+          : <p className="soft empty">Chọn một hồ sơ ở danh sách để xem chi tiết và chạy thẩm định.</p>}
       </main>
     </div>
   );
 }
+
+const Skeleton = ({ label }: { label: string }) => <div role="status"><b>{label}</b><div className="sk" /><div className="sk" /><div className="sk" /></div>;
 
 function File({ appId, onChange }: { appId: string; onChange: () => void }) {
   const [version, setVersion] = useState(0);
@@ -61,61 +77,134 @@ function File({ appId, onChange }: { appId: string; onChange: () => void }) {
     queueMicrotask(onChange);
   }
 
-  if (!app) return file.error ? <p className="alert" role="alert">{file.error.message}</p> : <p className="hint">Đang mở hồ sơ…</p>;
+  if (!app) return <div className="pad-lg">{file.error ? <p className="warn" role="alert">{file.error.message}</p> : <Skeleton label="Đang mở hồ sơ…" />}</div>;
 
+  const reload = () => { setVersion((v) => v + 1); onChange(); };
   const start = async () => {
     setSending(true);
     setError(null);
     try {
       const { run_id } = await api<{ run_id: string }>(`/applications/${app.app_id}/runs`, { method: "POST" });
       setPicked(run_id);
-      setVersion((v) => v + 1);
-      onChange();
+      reload();
     } catch (e) {
       setError(e as ApiError);
     } finally {
       setSending(false);
     }
   };
+  const offline = [file.error, runError].some((e) => e?.status === 0);
   const busy = sending || isActive(run?.status);
+  const sum = run ? figures(run.steps) : null;
+  const cap = run ? ceiling(run.steps, run.recommendation?.cited_docs) : null;
+  const pending = isActive(run?.status) ? "Đang tính" : "Chưa tính";
 
   return (
-    <article>
-      <NavLink className="back" to="/">Danh sách hồ sơ</NavLink>
-      <header className="file-head">
-        <div>
-          <h1>{app.applicant_name}</h1>
-          <p>{app.app_id}, {app.product}, nộp ngày {day(app.submitted_date)}</p>
+    <article className="file">
+      {offline && (
+        <div className="off" role="alert">
+          <span><b>Mất kết nối.</b> Đang xem dữ liệu tải lúc {file.at && time(new Date(file.at).toISOString())}, chưa thể thẩm định.</span>
+          <button className="chip" onClick={reload}>Thử kết nối lại</button>
         </div>
-        <button className="primary" onClick={start} disabled={busy}>
-          {busy ? "Đang thẩm định" : app.runs.length ? "Thẩm định lại" : "Thẩm định bằng AI"}
-        </button>
-      </header>
-      {error && <p className="alert" role="alert">{error.message}</p>}
-
-      <dl className="facts">
-        <div className="big"><dt>Số tiền vay</dt><dd className="num">{vnd(app.amount)}</dd></div>
-        <div className="big"><dt>Kỳ hạn</dt><dd className="num">{app.term_months} tháng</dd></div>
-        <div><dt>Tuổi</dt><dd className="num">{app.age}</dd></div>
-        <div><dt>Nguồn thu nhập</dt><dd>{app.income_type === "salary" ? "Hưởng lương" : "Tự kinh doanh"}</dd></div>
-        <div><dt>Thu nhập chính mỗi tháng</dt><dd className="num">{vnd(app.monthly_income)}</dd></div>
-        <div><dt>Thu nhập phụ mỗi tháng</dt><dd className="num">{vnd(app.supplementary_income)}</dd></div>
-        <div><dt>Đang trả nợ mỗi tháng</dt><dd className="num">{app.existing_debt_monthly === null ? "Chưa khai báo" : vnd(app.existing_debt_monthly)}</dd></div>
-        <div><dt>Nợ quá hạn trong 12 tháng</dt><dd>{app.overdue_30d_12m ? "Có, trên 30 ngày" : "Không"}</dd></div>
-        <div><dt>Nhân viên FinCo</dt><dd>{app.is_employee ? "Có" : "Không"}</dd></div>
-        <div><dt>Chứng từ đã nộp</dt><dd>{app.docs_submitted.map((d) => DOC[d] ?? d).join(", ") || "Chưa có"}</dd></div>
-        {app.note && <div className="wide"><dt>Ghi chú</dt><dd>{app.note}</dd></div>}
-      </dl>
-
-      {app.runs.length > 1 && (
-        <label className="history">Lượt chạy
-          <select value={runId ?? ""} onChange={(e) => setPicked(e.target.value)}>
-            {app.runs.map((r, i) => <option key={r.id} value={r.id}>{time(r.created_at)}{i === 0 ? " (mới nhất)" : ""}</option>)}
-          </select>
-        </label>
       )}
-      {runError && <p className="alert" role="alert">{runError.message}</p>}
-      {run && <RunView run={run} />}
+      <header className="hero">
+        <Link className="back" to="/"><Icon name="back" />Danh sách hồ sơ</Link>
+        <div className="who">
+          <span className="ava" aria-hidden="true">{initials(app.applicant_name)}</span>
+          <div>
+            <h1>{app.applicant_name}</h1>
+            <p className="who-meta"><span>{app.app_id}</span><span>{app.product}</span><span>Nộp ngày {day(app.submitted_date)}</span></p>
+          </div>
+          <span className="state">Chưa có quyết định chính thức</span>
+          <button className="btn" onClick={start} disabled={busy || offline}>
+            <Icon name="rerun" stroke={2.2} />{busy ? "Đang thẩm định…" : app.runs.length ? "Thẩm định lại" : "Thẩm định bằng AI"}
+          </button>
+        </div>
+        <dl className="figs">
+          <div><dt>Số tiền vay</dt><dd className="big">{vnd(app.amount)}</dd></div>
+          <div><dt>Kỳ hạn</dt><dd>{app.term_months} tháng</dd></div>
+          <div><dt>Trả góp dự kiến mỗi tháng</dt><dd>{sum ? vnd(sum.payment) : pending}</dd></div>
+          <div><dt>{cap ? `DTI, trần ${cap}%` : "DTI (nợ trên thu nhập)"}</dt><dd>{sum ? percent(sum.ratio) : pending}</dd></div>
+        </dl>
+      </header>
+
+      <div className="facts">
+        <div className="sheet">
+          <Section icon="money" title="Khả năng trả nợ mỗi tháng">
+            {sum ? <Capacity sum={sum} cap={cap} />
+              : <p className="soft">Có số liệu sau khi AI chạy bước tính DTI. Hồ sơ thiếu chứng từ hoặc chưa khai báo nợ thì AI không tính.</p>}
+          </Section>
+          <Section icon="person" title="Người vay">
+            <dl className="info">
+              <Fact name="Tuổi">{app.age}</Fact>
+              <Fact name="Nguồn thu nhập">{app.income_type === "salary" ? "Hưởng lương" : "Tự kinh doanh"}</Fact>
+              <Fact name="Nhân viên FinCo">{app.is_employee ? "Có" : "Không"}</Fact>
+              <Fact name="Thu nhập chính">{vnd(app.monthly_income)}</Fact>
+              <Fact name="Thu nhập phụ">{vnd(app.supplementary_income)}</Fact>
+              <Fact name="Đang trả nợ mỗi tháng">{app.existing_debt_monthly === null ? "Chưa khai báo" : vnd(app.existing_debt_monthly)}</Fact>
+              <Fact name="Nợ quá hạn 12 tháng">{app.overdue_30d_12m ? "Có, trên 30 ngày" : "Không"}</Fact>
+            </dl>
+          </Section>
+          <Section icon="file" title="Chứng từ đã nộp">
+            {app.docs_submitted.length ? (
+              <ul className="docs">
+                {app.docs_submitted.map((d) => <li key={d}><span>{DOC[d] ?? d}</span><span className="ok"><Icon name="approve" size={13} stroke={3.5} />Đã nộp</span></li>)}
+              </ul>
+            ) : <p className="soft">Chưa nộp chứng từ nào.</p>}
+          </Section>
+          {app.note && <Section icon="pencil" title="Ghi chú"><p className="note">{app.note}</p></Section>}
+        </div>
+      </div>
+
+      <aside className="ai" aria-label="Kết quả AI thẩm định">
+        {error && <p className="warn" role="alert">{error.message}</p>}
+        {runError && !offline && <p className="warn" role="alert">{runError.message}</p>}
+        {app.runs.length === 2 && (
+          <div className="runs" role="group" aria-label="Chọn lượt chạy">
+            {app.runs.map((r, i) => <button key={r.id} aria-pressed={r.id === runId} onClick={() => setPicked(r.id)}>Lượt {2 - i}, {time(r.created_at)}</button>)}
+          </div>
+        )}
+        {app.runs.length > 2 && (
+          <label className="history"><span className="soft">Lượt chạy</span>
+            <select value={runId ?? ""} onChange={(e) => setPicked(e.target.value)}>
+              {app.runs.map((r, i) => <option key={r.id} value={r.id}>{time(r.created_at)}{i === 0 ? " (mới nhất)" : ""}</option>)}
+            </select>
+          </label>
+        )}
+        {run ? <RunView key={run.id} run={run} />
+          : runId ? !runError && <Skeleton label="Đang tải kết quả…" />
+          : <div className="box"><b>Chưa thẩm định</b><p>Bấm “Thẩm định bằng AI” để AI đọc hồ sơ, tra chính sách và đề xuất. Thường mất dưới nửa phút.</p></div>}
+      </aside>
     </article>
+  );
+}
+
+const Section = ({ icon, title, children }: { icon: IconName; title: string; children: ReactNode }) => (
+  <section><h2><Icon name={icon} />{title}</h2>{children}</section>
+);
+const Fact = ({ name, children }: { name: string; children: ReactNode }) => <div><dt>{name}</dt><dd>{children}</dd></div>;
+
+/** Thanh thu nhập: nợ cũ, khoản mới và trần DTI trên cùng một thước. DTI trên 100% thì thước kéo dài theo tổng nợ. */
+function Capacity({ sum, cap }: { sum: Figures; cap: number | null }) {
+  const scale = Math.max(sum.income, sum.total);
+  const width = (n: number) => `${(n / scale) * 100}%`;
+  const limit = cap === null ? null : Math.round((sum.income * cap) / 100);
+  const left = sum.income - sum.total;
+  return (
+    <>
+      <div className="room">
+        <span className="soft">Thu nhập được tính {vnd(sum.income)}</span>
+        {limit !== null && <span className={sum.total > limit ? "over" : ""}><span className="soft">{sum.total > limit ? "Vượt trần" : "Còn cách trần"} </span><b>{vnd(Math.abs(limit - sum.total))}</b></span>}
+      </div>
+      <div className="meter" role="img" aria-label={`Đang trả nợ ${vnd(sum.debt)}, trả góp khoản mới ${vnd(sum.payment)}, thu nhập được tính ${vnd(sum.income)}${limit === null ? "" : `, trần ${vnd(limit)}`}`}>
+        <i className="old" style={{ width: width(sum.debt) }} /><i className="new" style={{ width: width(sum.payment) }} />
+        {limit !== null && <span className="limit" style={{ left: width(limit) }}><span>Trần {vnd(limit)}</span></span>}
+      </div>
+      <dl className="legend">
+        <div><dt><i className="old" />Đang trả nợ</dt><dd>{vnd(sum.debt)}</dd></div>
+        <div><dt><i className="new" />Trả góp khoản mới</dt><dd>{vnd(sum.payment)}</dd></div>
+        <div><dt><i />{left < 0 ? "Thiếu so với thu nhập" : "Thu nhập còn lại"}</dt><dd>{vnd(Math.abs(left))}</dd></div>
+      </dl>
+    </>
   );
 }

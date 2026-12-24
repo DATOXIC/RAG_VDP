@@ -56,12 +56,12 @@ export const isActive = (s: RunStatus | null | undefined) => s === "queued" || s
 
 /** Đọc một đường dẫn; đọc lại khi `path` hoặc `version` đổi. */
 export function useGet<T>(path: string, version: unknown = 0) {
-  const [state, set] = useState<{ path: string; data?: T; error?: ApiError }>({ path });
+  const [state, set] = useState<{ path: string; data?: T; at?: number; error?: ApiError }>({ path });
   useEffect(() => {
     let live = true;
     api<T>(path).then(
-      (data) => live && set({ path, data }),
-      (error: ApiError) => live && set((s) => ({ path, data: s.path === path ? s.data : undefined, error })),
+      (data) => live && set({ path, data, at: Date.now() }),
+      (error: ApiError) => live && set((s) => (s.path === path ? { ...s, error } : { path, error })),
     );
     return () => { live = false; };
   }, [path, version]);

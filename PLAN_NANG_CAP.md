@@ -2,7 +2,7 @@
 
 > Lập ngày 24/12/2026. Mã của M0 và M1 đã có ở nhánh `nang-cap-web` (commit `f926b91`), chưa đưa lên AWS.
 >
-> **Thay đổi ngày 24/12/2026:** đổi mô hình AI từ `gpt-oss-120b` trên Groq sang **`gpt-oss-120b` trên Amazon Bedrock**. GPT-5.6 Luna không gọi được trên tài khoản này; Qwen3 235B duyệt sai hồ sơ. Lý do và điều kiện chốt nằm ở mục 5 và mốc M1a. **`gpt-oss-120b` thiếu một ca so với điều kiện chốt; mức 33/37 được chấp nhận cho bản demo dùng dữ liệu giả**. **Đã triển khai lên AWS ngày 24/12/2026**, chờ thử bằng tài khoản đăng nhập thật (mốc M1).
+> **Thay đổi ngày 24/12/2026:** đổi mô hình AI từ `gpt-oss-120b` trên Groq sang **`gpt-oss-120b` trên Amazon Bedrock**. GPT-5.6 Luna không gọi được trên tài khoản này; Qwen3 235B duyệt sai hồ sơ. Lý do và điều kiện chốt nằm ở mục 5 và mốc M1a. **`gpt-oss-120b` thiếu một ca so với điều kiện chốt; mức 33/37 được chấp nhận cho bản demo dùng dữ liệu giả**. **Đã triển khai lên AWS ngày 24/12/2026**, đã thử bằng tài khoản thật (kết quả ở mốc M1).
 >
 > **Tài khoản thực tế (24/12/2026):** kiểu project mới của AWS, gói miễn phí, 120 USD credit (100 ban đầu, thêm 20 nhờ đặt cảnh báo ngân sách), hạn 23/06/2027. AWS khóa vùng ở Mumbai (`ap-south-1`), nên mọi chỗ ghi Singapore cho hạ tầng được đổi sang Mumbai.
 >
@@ -321,8 +321,8 @@ Một vai trò chuyên viên, dữ liệu mẫu, đi hết luồng từ web tớ
 - [x] Bỏ phụ thuộc của `src/finco/agent.py` vào `eval.verifier`.
 - [x] Khóa lượt chạy vào một hồ sơ; bỏ họ tên khỏi nội dung gửi LLM.
 - [x] Lớp dữ liệu PostgreSQL, migration, nạp 21 hồ sơ mẫu.
-- [ ] FastAPI, worker SQS, đăng nhập Cognito. *(Đang chạy trên AWS; trang đăng nhập mở được. Chờ thử đăng nhập và một lượt chạy qua SQS.)*
-- [ ] Web: đăng nhập, danh sách, chi tiết, chạy AI và xem từng bước, hỏi đáp. *(Đã chạy ở máy; phần đăng nhập chờ thử với Cognito.)*
+- [x] FastAPI, worker SQS, đăng nhập Cognito. *(Hai người đã đăng nhập và chạy được trên AWS.)*
+- [x] Web: đăng nhập, danh sách, chi tiết, chạy AI và xem từng bước, hỏi đáp.
 - [x] Terraform: mạng, EC2, RDS, S3, CloudFront, SQS, Cognito, ECR, Parameter Store. *(Đã tạo 58 tài nguyên. `db.t4g.micro` hết chỗ ở Mumbai nên dùng `db.t3.micro`.)*
 - [x] Đưa ứng dụng lên máy chủ. *(Lần đầu worker sập vì thiếu `httpx`; đã sửa và thêm healthcheck. AI trả lời đúng hai câu hỏi thử, mỗi câu dưới 5 giây.)*
 
@@ -331,6 +331,13 @@ Một vai trò chuyên viên, dữ liệu mẫu, đi hết luồng từ web tớ
 - Hai người chạy cùng lúc không lẫn dữ liệu.
 - Khởi động lại máy giữa chừng, lượt chạy vẫn hoàn tất.
 - Mô hình đang chạy đúng là mô hình đã chốt ở M1a.
+
+**Kết quả thử trên AWS, 24/12/2026:**
+- `APP-014` ra `approve` (10 giây), `APP-015` ra `reject` (8 giây), câu hỏi vay mua ô tô bị từ chối. Chưa xác nhận đã thử bằng điện thoại 4G.
+- `APP-002` và `APP-003` chạy cùng lúc: đúng cả hai, mỗi lượt chỉ đọc hồ sơ của mình.
+- Giết worker khi `APP-003` và `APP-006` đang chạy dở: cả hai tự chạy lại (lần 2) và ra đúng kết quả sau 139 giây. Khởi động lại EC2: web phục vụ lại sau 32 giây. Hai việc này được thử riêng.
+- Mô hình đang chạy: `gpt-oss-120b`.
+- **Lỗi đã sửa:** ở hai câu hỏi, AI viết "Tôi đã tra cứu" khi chưa gọi `search_policy` lần nào. Giờ mã tự tra khi AI bỏ qua; đã lên web và thử lại đạt. Đo lại 37 ca: 36 và 31, đúng 21/21 quyết định cả hai lần.
 
 ### M2. Đủ nghiệp vụ
 

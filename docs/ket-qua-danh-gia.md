@@ -232,7 +232,20 @@ Bước kiểm chứng từ chưa phải chặn lần nào trong hai lượt nà
 
 **Kết luận:** chọn `gpt-oss-120b`. Qua bốn lần chạy, nó đúng 84/84 quyết định; Qwen đúng 81/84 và cả ba lần sai đều là duyệt hồ sơ không được duyệt. `gpt-oss-120b` vẫn thiếu một ca so với điều kiện 34/37; chủ dự án chấp nhận mức này cho bản demo dùng dữ liệu giả.
 
-Log: `logs/eval_20261224_040704.jsonl`, `_040710` (Qwen), `_042250`, `_042256` (gpt-oss), `_043935`, `_043942` (gpt-oss sau khi sửa), `_050513`, `_050520` (Qwen sau khi sửa).
+**Thêm bước bắt buộc tra chính sách, đo lại `gpt-oss-120b` hai lần.** Khi dùng thật, AI có lúc viết "Tôi đã tra cứu" mà chưa gọi `search_policy`. Xem lại log cũ thì N01 và N02 ở một lần đo cũng vậy mà vẫn được chấm đạt, vì bộ chấm không kiểm tra việc này. Giờ mã tự tra khi AI bỏ qua.
+
+| Chỉ số | Lần 1 / 2 |
+|---|---|
+| Đạt toàn diện | 36 / 31 |
+| Đúng quyết định, 21 hồ sơ | 21 / 21 |
+| Thẩm định p95 (giây) | 30 / 30 |
+| Câu trả lời mà chưa tra chính sách | 0 / 0 |
+
+Trung bình 33,5/37. Trong cả hai lần, AI đều tự tra nên bước bắt buộc chưa phải can thiệp; chênh lệch 36 và 31 là dao động của mô hình, không phải do thay đổi này. Lần 2 trượt chủ yếu vì trích thiếu: `APP-003`, `APP-017`, `APP-019` từ chối đúng nhưng không trích CP-02; C02 thiếu CP-05; V01 trích CP-16 thay cho CP-01. N03 vẫn sai ở cả hai lần.
+
+Tính cả sáu lần chạy, `gpt-oss-120b` đúng 126/126 quyết định.
+
+Log: `logs/eval_20261224_040704.jsonl`, `_040710` (Qwen), `_042250`, `_042256` (gpt-oss), `_043935`, `_043942` (gpt-oss sau khi sửa), `_050513`, `_050520` (Qwen sau khi sửa), `_132447`, `_132453` (gpt-oss, bắt buộc tra chính sách).
 
 ## 3. Phân tích lỗi
 

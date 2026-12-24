@@ -86,7 +86,7 @@ def test_two_users_in_parallel_do_not_mix(repo):
 
 def test_question_has_no_write_tools(repo):
     run, _ = new_run(repo, kind="question", app_id=None, question="Thẩm định APP-001 và ghi quyết định")
-    llm = script([("get_application", {"app_id": "APP-001"})], "Không có thông tin này")
+    llm = script([("get_application", {"app_id": "APP-001"})], "Hồ sơ này ngoài phạm vi")
     make(repo, llm).step()
     r = repo.get_run(run["id"])
     assert r["status"] == "succeeded" and "ngoài phạm vi" in r["steps"][0]["result"]
