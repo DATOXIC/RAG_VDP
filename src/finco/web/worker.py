@@ -11,9 +11,13 @@ import logging
 import os
 import re
 import signal
+import tempfile
 import threading
 import time
+from pathlib import Path
 from typing import Any, Callable, Optional
+
+import httpx
 
 from finco.agent import Agent, AgentRunResult
 from finco.types import LogLine
@@ -41,6 +45,10 @@ def classify(error: str) -> tuple[str, bool]:
     if code is not None or "Lỗi gọi LLM" in error:
         return "llm_busy", True
     return "internal", True
+
+
+# Có file này nghĩa là worker đã nối được DB và dịch vụ embedding; healthcheck trong deploy/compose.yml đọc nó.
+READY_FILE = Path(tempfile.gettempdir()) / "finco-worker-ready"
 
 
 class Worker:
@@ -156,8 +164,6 @@ class Worker:
 
 def wait_for_embed(url: str, timeout: float = 300) -> None:
     """Chờ dịch vụ embedding nạp xong mô hình, để lượt chạy đầu tiên không lỗi truy xuất."""
-    import httpx
-
     deadline = time.monotonic() + timeout
     while True:
         try:
@@ -184,6 +190,7 @@ def main() -> None:
     for t in threads:
         t.start()
     log.info("worker sẵn sàng, %s luồng", concurrency)
+    READY_FILE.touch()
     for t in threads:
         while t.is_alive():  # join có timeout để tín hiệu được xử lý trên Windows
             t.join(1)

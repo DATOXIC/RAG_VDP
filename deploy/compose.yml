@@ -50,6 +50,11 @@ services:
     stop_grace_period: 2m # chạy nốt lượt dở; quá giờ thì lượt đó được nhận lại sau khi lease hết hạn
     depends_on:
       embed: { condition: service_healthy }
+    healthcheck: # để deploy.sh báo lỗi khi worker không khởi động được
+      test: ["CMD", "test", "-f", "/tmp/finco-worker-ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
 
   migrate:
     <<: *web
