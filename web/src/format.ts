@@ -1,4 +1,4 @@
-import type { Decision, Step } from "./api";
+import type { Figures, HumanDecision, Role, Status, Step, View } from "./api";
 
 export const vnd = (n: number) => new Intl.NumberFormat("vi-VN").format(n) + " đ";
 export const day = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
@@ -7,8 +7,33 @@ export const time = (iso: string) => {
   return `${two(d.getDate())}/${two(d.getMonth() + 1)} ${two(d.getHours())}:${two(d.getMinutes())}`;
 };
 
-export const DECISION: Record<Decision, string> = {
-  approve: "Duyệt", reject: "Từ chối", escalate: "Chuyển cấp trên", need_info: "Cần bổ sung",
+export const DECISION: Record<HumanDecision, string> = {
+  approve: "Duyệt", reject: "Từ chối", escalate: "Chuyển cấp trên", need_info: "Cần bổ sung", reopen: "Mở lại",
+};
+export const ROLE: Record<Role, string> = {
+  officer: "Chuyên viên", manager: "Trưởng phòng", council: "Hội đồng tín dụng", compliance: "Tuân thủ", admin: "Quản trị",
+};
+export const STATUS: Record<Status, string> = {
+  draft: "Nháp", officer_review: "Chờ chuyên viên", need_info: "Cần bổ sung", manager_review: "Chờ trưởng phòng",
+  council_review: "Chờ hội đồng", approved: "Đã duyệt", rejected: "Đã từ chối",
+};
+export const VIEW: Record<View, string> = {
+  all: "Tất cả hồ sơ", mine: "Chờ tôi quyết định", with_officer: "Đang ở chuyên viên", unassigned: "Chưa ai nhận",
+  need_info: "Cần bổ sung", draft: "Nháp", manager_review: "Chờ trưởng phòng", council_review: "Chờ hội đồng", done: "Đã có kết quả",
+};
+export const VIEWS: Partial<Record<Role, View[]>> = {
+  officer: ["all", "mine", "need_info", "draft", "unassigned", "manager_review", "council_review", "done"],
+  manager: ["all", "manager_review", "unassigned", "with_officer", "need_info", "council_review", "done"],
+  council: ["all", "council_review", "done"],
+};
+export const ACTION: Record<string, string> = {
+  view: "Xem hồ sơ", denied: "Bị từ chối xem", create: "Tạo hồ sơ", edit: "Sửa hồ sơ", submit: "Nộp hồ sơ",
+  assign: "Phân công", run: "Chạy AI", question: "Hỏi AI về hồ sơ", decide: "Ra quyết định",
+};
+export const FIELD: Record<string, string> = {
+  applicant_name: "họ tên", age: "tuổi", amount: "số tiền vay", term_months: "kỳ hạn", income_type: "nguồn thu nhập",
+  monthly_income: "thu nhập chính", supplementary_income: "thu nhập phụ", existing_debt_monthly: "nợ đang trả",
+  is_employee: "nhân viên FinCo", overdue_30d_12m: "nợ quá hạn", docs_submitted: "chứng từ", note: "ghi chú",
 };
 export const REASON: Record<string, string> = {
   APPROVED: "Đạt mọi điều kiện",
@@ -22,6 +47,8 @@ export const DOC: Record<string, string> = {
   CCCD: "Căn cước công dân", HDLD: "Hợp đồng lao động", SK_LUONG_3T: "Sao kê lương 3 tháng",
   DKKD: "Đăng ký kinh doanh", SK_TK_6T: "Sao kê tài khoản 6 tháng",
 };
+/** Chứng từ bắt buộc theo nguồn thu nhập (CP-02). */
+export const REQUIRED = { salary: ["CCCD", "HDLD", "SK_LUONG_3T"], self_employed: ["CCCD", "DKKD", "SK_TK_6T"] };
 export const FAILURE: Record<string, string> = {
   llm_busy: "Dịch vụ AI quá tải và đã thử lại nhiều lần. Hãy chạy lại sau vài phút.",
   llm_config: "Dịch vụ AI từ chối yêu cầu do cấu hình. Hãy báo quản trị viên kiểm tra khóa API.",
@@ -54,8 +81,6 @@ export function excerpts(steps: Step[]): Map<string, string> {
 
 export const isRefused = (s: Step) => s.result.startsWith("Error");
 
-export type Figures = { payment: number; income: number; debt: number; total: number; ratio: number };
-
 /** Các con số trong lần calc_dti thành công cuối cùng. */
 export function figures(steps: Step[]): Figures | null {
   const text = steps.findLast((s) => s.tool === "calc_dti" && !isRefused(s))?.result ?? "";
@@ -65,15 +90,6 @@ export function figures(steps: Step[]): Figures | null {
     total: amount("Tổng nghĩa vụ nợ"), ratio: Number(text.match(/\(DTI\): [\d.]+ \(([\d.]+)%\)/)?.[1] ?? NaN),
   };
   return Object.values(f).every(Number.isFinite) ? f : null;
-}
-
-/** Trần DTI (%) ghi trong CP-01 mà AI đã đọc. Đọc phải hai phiên bản thì chỉ tin phiên bản được trích dẫn. */
-export function ceiling(steps: Step[], cited: string[] = []): number | null {
-  const read = [...excerpts(steps)].flatMap(([key, text]) => {
-    const cap = key.startsWith("CP-01 ") && text.match(/DTI\) tối đa được phép là \*\*(\d+)%\*\*/);
-    return cap ? [{ key, cap: Number(cap[1]) }] : [];
-  });
-  return (read.find((r) => cited.includes(r.key)) ?? (read.length === 1 ? read[0] : undefined))?.cap ?? null;
 }
 
 export const percent = (n: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(n) + "%";

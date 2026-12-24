@@ -2,12 +2,15 @@ import { useEffect, useState } from "react";
 import { getToken, signIn } from "./auth";
 
 export type Decision = "approve" | "reject" | "escalate" | "need_info";
+export type HumanDecision = Decision | "reopen";
+export type Role = "officer" | "manager" | "council" | "compliance" | "admin";
+export type Status = "draft" | "officer_review" | "need_info" | "manager_review" | "council_review" | "approved" | "rejected";
 export type RunStatus = "queued" | "running" | "succeeded" | "failed";
 
-export type Me = { username: string; role: string };
+export type Me = { username: string; role: Role };
 export type ApplicationRow = {
   app_id: string; applicant_name: string; amount: number; term_months: number; income_type: string;
-  submitted_date: string; run_id: string | null; run_status: RunStatus | null; decision: Decision | null;
+  submitted_date: string; status: Status; assignee: string | null; run_id: string | null; run_status: RunStatus | null; decision: Decision | null;
 };
 export type RunSummary = {
   id: string; kind: "underwrite" | "question"; app_id: string | null; question: string | null; status: RunStatus;
@@ -19,11 +22,33 @@ export type Run = RunSummary & {
   steps: Step[];
   recommendation: { decision: Decision; reason: string; cited_docs: string[]; reason_codes: string[] } | null;
 };
-export type Application = {
-  app_id: string; applicant_name: string; age: number; product: string; amount: number; term_months: number;
-  income_type: string; monthly_income: number; supplementary_income: number; existing_debt_monthly: number | null;
-  is_employee: boolean; overdue_30d_12m: boolean; docs_submitted: string[]; submitted_date: string; note: string;
-  runs: RunSummary[];
+/** Phần chuyên viên nhập. */
+export type ApplicationData = {
+  applicant_name: string; age: number; amount: number; term_months: number;
+  income_type: "salary" | "self_employed"; monthly_income: number; supplementary_income: number;
+  existing_debt_monthly: number | null; is_employee: boolean; overdue_30d_12m: boolean; docs_submitted: string[]; note: string;
+};
+export type Figures = { payment: number; income: number; debt: number; total: number; ratio: number };
+export type DecisionRecord = {
+  id: number; decided_by_name: string; level: Level; decision: HumanDecision; to_status: Status; reason: string;
+  differs: boolean; ai_decision: Decision | null; created_at: string;
+};
+export type Level = "officer" | "manager" | "council";
+export type Application = ApplicationData & {
+  app_id: string; product: string; submitted_date: string; status: Status; version: number; submitted_at: string;
+  assignee: string | null; mine: boolean; runs: RunSummary[]; decisions: DecisionRecord[];
+  /** Kết quả tính bằng mã theo chính sách; null khi không có chính sách hiệu lực vào ngày nộp. */
+  rule: { decision: Decision; reason_codes: string[]; summary: string; cited_docs: string[]; level: Level | null;
+    max_dti_percent: number; missing_docs: string[]; figures: Figures | null } | null;
+  ai: { run_id: string; decision: Decision; reason_codes: string[] } | null;
+  check: "match" | "decision" | "codes" | "no_ai" | "no_rule";
+  actions: { decide: { decision: HumanDecision; needs_reason: boolean }[]; escalate_to: Level | null; run: boolean; edit: boolean;
+    claim: boolean; assign: boolean; blocked: string | null };
+};
+export type View = "all" | "mine" | "with_officer" | "unassigned" | "need_info" | "draft" | "manager_review" | "council_review" | "done";
+export type LogEntry = {
+  id: number; at: string; actor: string; actor_role: Role; action: string; app_id: string;
+  detail: { to?: string; decision?: HumanDecision; differs?: boolean; first?: boolean; fields?: string[] };
 };
 
 export class ApiError extends Error {

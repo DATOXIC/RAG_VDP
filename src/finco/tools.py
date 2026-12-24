@@ -4,9 +4,10 @@ from datetime import datetime
 from typing import Optional
 
 from finco import critic as critic_mod
+from finco import rules
 from finco.rag.retriever import retrieve_hits
 from finco.store import db
-from finco.types import REASON_CODES, REASON_CODES_BY_DECISION, Application, Decision
+from finco.types import REASON_CODES, REASON_CODES_BY_DECISION, Decision
 
 # Kéo dài mỗi lượt Chat
 _CURRENT_APP_DATE: dict[str, str] = {}  # {app_id: submitted_date}
@@ -146,11 +147,11 @@ def compute_dti(app, annual_rate: str) -> str:
     if rate > 1.0:
         rate = rate / 100.0  # Ví dụ: 15.5 -> 0.155 hoặc '17.0%' -> 0.17
 
+    f = rules.figures(app, rate)
+    PMT, qualified_income = f.payment, f.income
     if app.income_type == "salary": # Làm công
-        qualified_income = round(app.monthly_income + 0.7 * app.supplementary_income)
         income_desc = f"{app.monthly_income:,} + 70% × {app.supplementary_income:,}"
     else:  # Làm tư
-        qualified_income = round(0.8 * app.monthly_income + 0.5 * app.supplementary_income)
         income_desc = f"80% × {app.monthly_income:,} + 50% × {app.supplementary_income:,}"
 
     if qualified_income <= 0:
@@ -158,9 +159,6 @@ def compute_dti(app, annual_rate: str) -> str:
 
     P = app.amount # Khoản vay
     n = app.term_months # Kỳ hạn vay
-    r = rate / 12 # Lãi suất tháng
-
-    PMT = round(P * r / (1.0 - (1.0 + r) ** (-n)))
 
     # Tính DTI
     existing_debt = app.existing_debt_monthly
@@ -219,20 +217,6 @@ def calc_dti(app_id: str, annual_rate: str) -> str:
         return f"Error: Không tìm thấy hồ sơ với mã '{app_id}'."
     except Exception as e:
         return f"Error: Đã xảy ra lỗi khi tính DTI: {e}"
-
-
-# CP-02 mục 2.3 và 3.3
-REQUIRED_DOCS = {
-    "salary": ("CCCD", "HDLD", "SK_LUONG_3T"),
-    "self_employed": ("CCCD", "DKKD", "SK_TK_6T"),
-}
-
-
-def missing_docs(app: Application) -> list[str]:
-    """Chứng từ bắt buộc còn thiếu. Loại thu nhập lạ thì báo lỗi, không coi là đủ."""
-    if app.income_type not in REQUIRED_DOCS:
-        raise ValueError(f"loại thu nhập '{app.income_type}' chưa có quy định chứng từ")
-    return [d for d in REQUIRED_DOCS[app.income_type] if d not in app.docs_submitted]
 
 
 def submit_decision(
@@ -341,7 +325,7 @@ def submit_decision(
 
             # CP-02 mục 5.2: chỉ xét DTI và thẩm quyền khi đã đủ chứng từ. Kiểm bằng mã vì AI có thể đọc sót.
             if clean_decision in ("approve", "escalate") or "DTI_EXCEEDED" in clean_codes:
-                missing = missing_docs(db.get_application(clean_app_id))
+                missing = rules.missing_docs(db.get_application(clean_app_id))
                 if missing:
                     return (
                         f"Error: Hồ sơ {clean_app_id} thiếu chứng từ bắt buộc theo CP-02: {', '.join(missing)}. "

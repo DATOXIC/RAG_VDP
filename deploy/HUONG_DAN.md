@@ -156,6 +156,14 @@ Lần đầu mất 10–20 phút vì phải đóng gói mô hình bge-m3. Lệnh
 .venv-web/Scripts/python.exe scripts/aws.py add-user email-cua-ban@example.com
 ```
 
+Mặc định là chuyên viên. Các vai trò khác thêm `--role manager` (trưởng phòng), `council` (hội đồng), `compliance` (tuân thủ) hoặc `admin` (quản trị). Mỗi tài khoản một vai trò và một email riêng; với Gmail có thể dùng dạng `ten+truongphong@gmail.com`, thư vẫn về cùng hộp thư:
+
+```powershell
+.venv-web/Scripts/python.exe scripts/aws.py add-user ten+truongphong@gmail.com --role manager
+```
+
+Khi chạy ở máy cá nhân, chọn vai trò ở góc dưới thanh bên trái để thử.
+
 Kiểm tra trên điện thoại dùng 4G:
 
 - [ ] `APP-014` ra **Duyệt**, `APP-015` ra **Từ chối**.

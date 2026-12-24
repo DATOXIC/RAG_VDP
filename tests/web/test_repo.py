@@ -7,9 +7,11 @@ import pytest
 from conftest import new_run
 from finco.store import db, pg
 from finco.types import Decision, Usage
+from finco.web.auth import User
 from finco.web.repo import MAX_ATTEMPTS, LimitExceeded, LostLease, UnknownApplication
 
 U = Usage(2, 100, 50, 60)
+U1 = User("u1", "vuong", "officer")
 
 
 def sql(database, q, *p):
@@ -152,10 +154,10 @@ def test_recommendation_needs_the_live_run(repo, monkeypatch):
     assert repo.get_run(run["id"])["recommendation"] is None  # chưa xong thì chưa hiện
     repo.finish(r, status="succeeded", usage=U, model="m", answer="xong")
     assert repo.get_run(run["id"])["recommendation"]["decision"] == "approve"
-    assert next(a for a in repo.list_applications()[0] if a["app_id"] == "APP-014")["decision"] == "approve"
+    assert next(a for a in repo.list_applications(U1)[0] if a["app_id"] == "APP-014")["decision"] == "approve"
 
 
 def test_search_escapes_wildcards(repo):
-    assert repo.list_applications("app-01")[1] == 10
-    assert repo.list_applications("%")[1] == 0 and repo.list_applications("_")[1] == 0
+    assert repo.list_applications(U1, search="app-01")[1] == 10
+    assert repo.list_applications(U1, search="%")[1] == 0 and repo.list_applications(U1, search="_")[1] == 0
     assert repo.get_run(uuid.uuid4()) is None

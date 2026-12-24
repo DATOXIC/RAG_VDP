@@ -41,7 +41,7 @@ def database(server_url):
     info = psycopg.conninfo.conninfo_to_dict(server_url)
     url = psycopg.conninfo.make_conninfo(**{**info, "dbname": name})
     os.environ["FINCO_DATABASE_URL"] = url
-    assert pg.migrate() == ["001_init.sql", "002_token_details.sql"]
+    assert pg.migrate() == ["001_init.sql", "002_token_details.sql", "003_workflow.sql"]
     yield url
     os.environ.pop("FINCO_DATABASE_URL", None)
     with psycopg.connect(server_url, autocommit=True) as c:

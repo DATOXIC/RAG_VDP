@@ -333,7 +333,7 @@ Một vai trò chuyên viên, dữ liệu mẫu, đi hết luồng từ web tớ
 - Mô hình đang chạy đúng là mô hình đã chốt ở M1a.
 
 **Kết quả thử trên AWS, 24/12/2026:**
-- `APP-014` ra `approve` (10 giây), `APP-015` ra `reject` (8 giây), câu hỏi vay mua ô tô bị từ chối. Chưa xác nhận đã thử bằng điện thoại 4G.
+- `APP-014` ra `approve` (10 giây), `APP-015` ra `reject` (8 giây), câu hỏi vay mua ô tô bị từ chối. Đã mở được ứng dụng bằng điện thoại dùng 4G. **M1 hoàn thành.**
 - `APP-002` và `APP-003` chạy cùng lúc: đúng cả hai, mỗi lượt chỉ đọc hồ sơ của mình.
 - Giết worker khi `APP-003` và `APP-006` đang chạy dở: cả hai tự chạy lại (lần 2) và ra đúng kết quả sau 139 giây. Khởi động lại EC2: web phục vụ lại sau 32 giây. Hai việc này được thử riêng.
 - Mô hình đang chạy: `gpt-oss-120b`.
@@ -341,12 +341,16 @@ Một vai trò chuyên viên, dữ liệu mẫu, đi hết luồng từ web tớ
 
 ### M2. Đủ nghiệp vụ
 
-- [ ] Năm vai trò, phân công hồ sơ, quyền trên từng hồ sơ.
-- [ ] `rules.py` và cảnh báo lệch giữa AI và luật.
-- [ ] Ba cấp duyệt, lịch sử quyết định, luồng bổ sung hồ sơ.
-- [ ] Tạo và sửa hồ sơ, tải chứng từ lên S3.
-- [ ] Nhật ký truy cập và màn hình cho tuân thủ.
-- [ ] Bảng việc cần làm theo vai trò.
+- [x] Năm vai trò, phân công hồ sơ, quyền trên từng hồ sơ.
+- [x] `rules.py` và cảnh báo lệch giữa AI và luật.
+- [x] Ba cấp duyệt, lịch sử quyết định, luồng bổ sung hồ sơ.
+- [x] Tạo và sửa hồ sơ.
+- [ ] Tải chứng từ lên S3. *(Hiện chuyên viên đánh dấu chứng từ đã nhận. Cần thêm bucket và quyền trên AWS.)*
+- [x] Nhật ký truy cập và màn hình cho tuân thủ.
+- [x] Bảng việc cần làm theo vai trò.
+- [ ] Đưa lên AWS và thử bằng tài khoản thật của từng vai trò.
+
+Khác so với thiết kế ở trên: "đã nộp" và "AI đang xử lý" không phải trạng thái riêng mà suy ra từ lượt chạy AI, nên AI hỏng thì hồ sơ vẫn ở bước chờ chuyên viên. Hồ sơ chưa ai nhận thì mọi chuyên viên đều xem và nhận được. Ngưỡng chính sách nằm ở `data/policies/thresholds.json`, có test đối chiếu với văn bản; chuyển vào bảng `policy_versions` ở M4.
 
 **Xong khi:**
 - `rules.py` bản chính thức khớp toàn bộ 21 hồ sơ mẫu.

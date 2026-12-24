@@ -6,11 +6,14 @@ import "./styles.css";
 import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from "react-router";
-import { api, type ApiError, type Me } from "./api";
-import { initAuth, needsLogin, signIn, signOut } from "./auth";
+import { api, type ApiError, type Me, type Role } from "./api";
+import { devRole, initAuth, needsLogin, setDevRole, signIn, signOut } from "./auth";
+import { ROLE } from "./format";
 import { Icon, Logo, type IconName } from "./icons";
 import { Applications } from "./pages/Applications";
 import { Ask } from "./pages/Ask";
+import { Board } from "./pages/Board";
+import { AccessLog, Accounts } from "./pages/Staff";
 
 const root = createRoot(document.getElementById("root")!);
 const show = (node: ReactNode) => root.render(<StrictMode>{node}</StrictMode>);
@@ -19,29 +22,34 @@ const Gate = ({ title, children }: { title: string; children: ReactNode }) => (
   <main className="gate"><div><span className="logo"><Logo />FinCo</span><h1>{title}</h1>{children}</div></main>
 );
 
-const Soon = ({ icon, children }: { icon: IconName; children: ReactNode }) => (
-  <span className="nav soon"><Icon name={icon} size={22} stroke={1.8} />{children}<small>sắp có</small></span>
+const Item = ({ to, icon, children }: { to: string; icon: IconName; children: ReactNode }) => (
+  <NavLink to={to} end={to === "/"} className="nav"><Icon name={icon} size={22} stroke={1.8} />{children}</NavLink>
 );
 
-function App() {
+function App({ role }: { role: Role }) {
+  const reviews = role === "officer" || role === "manager" || role === "council";
+  const dev = devRole();
   return (
     <BrowserRouter>
       <div className="app">
         <nav className="rail" aria-label="Điều hướng chính">
           <span className="logo"><Logo />FinCo</span>
-          <NavLink to="/" className={({ isActive }) => (isActive || location.pathname.startsWith("/ho-so") ? "nav active" : "nav")}>
-            <Icon name="folder" size={22} stroke={1.8} />Hồ sơ
-          </NavLink>
-          <NavLink to="/hoi" className="nav"><Icon name="chat" size={22} stroke={1.8} />Hỏi chính sách</NavLink>
-          <Soon icon="overview">Tổng quan</Soon>
-          <Soon icon="shield">Phê duyệt</Soon>
-          <Soon icon="list">Nhật ký</Soon>
-          <button className="nav out" onClick={() => void signOut()}><Icon name="logout" size={22} stroke={1.8} />Đăng xuất</button>
+          {reviews && <><Item to="/" icon="overview">Việc cần làm</Item><Item to="/ho-so" icon="folder">Hồ sơ</Item></>}
+          {role === "compliance" && <Item to="/" icon="list">Nhật ký</Item>}
+          {role === "admin" && <Item to="/" icon="person">Tài khoản</Item>}
+          {role !== "admin" && <Item to="/hoi" icon="chat">Hỏi chính sách</Item>}
+          <div className="nav-end">
+            <span className="nav-role">{ROLE[role]}</span>
+            {dev && <select aria-label="Vai trò thử nghiệm" value={dev} onChange={(e) => setDevRole(e.target.value)}>{Object.entries(ROLE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}
+            <button className="nav out" onClick={() => void signOut()}><Icon name="logout" size={22} stroke={1.8} />Đăng xuất</button>
+          </div>
         </nav>
         <Routes>
-          <Route path="/" element={<Applications />} />
-          <Route path="/ho-so/:appId" element={<Applications />} />
-          <Route path="/hoi" element={<Ask />} />
+          <Route path="/" element={reviews ? <Board role={role} /> : role === "compliance" ? <AccessLog /> : <Accounts />} />
+          {reviews && <Route path="/ho-so" element={<Applications role={role} />} />}
+          {role === "officer" && <Route path="/ho-so/moi" element={<Applications role={role} creating />} />}
+          {reviews && <Route path="/ho-so/:appId" element={<Applications role={role} />} />}
+          {role !== "admin" && <Route path="/hoi" element={<Ask />} />}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </div>
@@ -54,14 +62,14 @@ async function start() {
   if (await needsLogin()) {
     show(
       <Gate title="Thẩm định hồ sơ vay FinCo">
-        <p>Đăng nhập bằng tài khoản nhân viên để xem hồ sơ và chạy thẩm định.</p>
+        <p>Đăng nhập bằng tài khoản nhân viên để xem và xử lý hồ sơ.</p>
         <button className="btn" onClick={() => void signIn()}>Đăng nhập</button>
       </Gate>,
     );
     return;
   }
-  await api<Me>("/me"); // chưa có vai trò thì dừng ở đây
-  show(<App />);
+  const { role } = await api<Me>("/me"); // chưa có vai trò thì dừng ở đây
+  show(<App role={role} />);
 }
 
 start().catch((e: ApiError) => {

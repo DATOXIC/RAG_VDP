@@ -14,7 +14,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT))
 
 from eval.sandbox_db import isolated_db_sandbox  # noqa: E402
-from finco import tools  # noqa: E402
+from finco import rules, tools  # noqa: E402
 
 
 class SubmitDecisionReasonCodes(unittest.TestCase):
@@ -103,7 +103,7 @@ class MissingDocsBlockDecision(unittest.TestCase):
         rows = [e for e in (expected.values() if isinstance(expected, dict) else expected) if isinstance(e, dict)]
         with isolated_db_sandbox():
             for e in rows:
-                self.assertEqual(tools.missing_docs(tools.db.get_application(e["app_id"])), e.get("missing_docs") or [], e["app_id"])
+                self.assertEqual(rules.missing_docs(tools.db.get_application(e["app_id"])), e.get("missing_docs") or [], e["app_id"])
 
 
 class TestSmartTools(unittest.TestCase):
