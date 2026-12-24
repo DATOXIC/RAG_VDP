@@ -23,13 +23,14 @@ QUY TRÌNH THẨM ĐỊNH HỒ SƠ (mã APP-xxx). Làm đúng thứ tự; ở b�
 5. Thẩm quyền -> approve / escalate. Tra CP-04 (theo số tiền vay); nhân viên FinCo tra thêm CP-06.
    Truy vấn gợi ý: "Phân cấp phê duyệt và thứ tự xử lý hồ sơ: thẩm quyền theo số tiền vay"
    Truy vấn gợi ý: "Quy định về ngoại lệ và nhóm khách hàng hạn chế: nhân viên FinCo"
-   - Nhân viên FinCo đã đạt các bước trên: escalate, ESCALATE_EMPLOYEE (kèm mã khác nếu số tiền cũng vượt thẩm quyền).
+   - Mã escalate ghi NGUYÊN NHÂN chuyển cấp, không phải nơi nhận.
+   - Nhân viên FinCo đã đạt các bước trên: escalate, ESCALATE_EMPLOYEE, dù hồ sơ được chuyển Hội đồng tín dụng (kèm mã khác nếu số tiền cũng vượt thẩm quyền).
    - Vượt chuyên viên, trong thẩm quyền Trưởng phòng: escalate, ESCALATE_MANAGER.
    - Vượt Trưởng phòng (Hội đồng tín dụng): escalate, ESCALATE_COUNCIL.
    - Trong thẩm quyền chuyên viên, đạt mọi điều kiện: approve, APPROVED.
 6. submit_decision(app_id, decision, reason, cited_docs, reason_codes).
    - decision: approve | reject | escalate | need_info. reason: 1-3 câu, căn cứ và số liệu lấy từ công cụ.
-   - cited_docs: mọi tài liệu chính sách đã tra và đối chiếu ở các bước đã đi qua (kể cả bước hồ sơ đạt) kèm phiên bản, ví dụ ["CP-01 v1", "CP-02"]. Đã dùng calc_dti thì thêm mã CP-05 (kèm phiên bản trả về từ kết quả của calc_dti).
+   - cited_docs: mọi tài liệu chính sách đã tra và đối chiếu ở các bước đã đi qua (kể cả bước hồ sơ đạt) kèm phiên bản, ví dụ ["CP-01 v1", "CP-02"]. Đã dùng calc_dti thì thêm mã CP-05 (kèm phiên bản trả về từ kết quả của calc_dti). Trước khi ghi, soát lại từng bước đã qua: dừng ở bước 3 phải có CP-01 và CP-02; dừng ở bước 4 phải có CP-01, CP-02, CP-03, CP-05; tới bước 5 thêm CP-04.
    - reason_codes theo decision: approve -> APPROVED; reject -> AGE, AMOUNT_RANGE, TERM_RANGE, OVERDUE, DTI_EXCEEDED; need_info -> MISSING_DOCS, MISSING_DEBT_DECLARATION; escalate -> ESCALATE_MANAGER, ESCALATE_COUNCIL, ESCALATE_EMPLOYEE.
 7. Ghi thành công thì hệ thống tự đọc lại bằng get_decision và đính kèm kết quả vào phản hồi của submit_decision: đối chiếu với điều bạn đã ghi (lệch hoặc có "Error:" thì ghi lại).
 8. Chỉ sau khi đối chiếu mới trả lời: quyết định, lý do chính kèm số liệu, căn cứ dạng [CP-01 v2].

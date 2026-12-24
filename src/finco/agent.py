@@ -4,15 +4,16 @@ import asyncio
 import json
 import os
 import re
+import time
 import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from eval.verifier import AgentSubmission, submission_from_trace
 from finco.llm import DEFAULT_MODEL, ChatTurn, call_llm_tools, load_prompt, merge_usage
 from finco.mcp_client import Client, get_default_server_params, to_openai_tools
+from finco.submission import AgentSubmission, submission_from_trace
 from finco.types import LogLine, Usage
 
 # --------------------------------------------------------------------------- 1. Hằng số
@@ -24,6 +25,7 @@ VERIFY_TOOL = "get_decision"
 ANSWER_TOOL = "__answer__"  # dòng log cuối mỗi câu: câu trả lời + usage (kể cả câu không gọi tool)
 
 LlmFn = Callable[[list[dict[str, Any]], list[dict[str, Any]], str], ChatTurn]
+StepFn = Callable[[LogLine], None]  # nhận từng dòng trace ngay khi có (web hiện tiến độ)
 
 
 # --------------------------------------------------------------------------- 2. Kết quả một lượt
@@ -129,7 +131,8 @@ class Agent:
         model: Optional[str] = None, 
         max_steps: int = MAX_STEPS,
         verbose: bool = True, 
-        llm: Optional[LlmFn] = None
+        llm: Optional[LlmFn] = None,
+        on_step: Optional[StepFn] = None,
     ):
 
         """Khởi tạo: nạp sẵn cấu hình và prompt vào bộ nhớ một lần duy nhất."""
@@ -139,6 +142,7 @@ class Agent:
         self.underwrite_prompt = load_prompt("agent_underwrite.txt")
         self.qa_prompt = load_prompt("agent_qa.txt")
         self.system_prompt = self.underwrite_prompt
+        self.on_step = on_step
         self.dedup_tools = os.getenv("FINCO_DEDUP_TOOLS", "0").strip() == "1"  # cờ bật/tắt tính năng chống gọi trùng lặp
         
         if llm is not None:
@@ -152,6 +156,12 @@ class Agent:
 
     def run_sync(self, *args, **kwargs) -> AgentRunResult:
         return asyncio.run(self.run(*args, **kwargs))
+
+    def _record(self, result: AgentRunResult, line: LogLine) -> None:
+        """Ghi một dòng trace và báo cho on_step (nếu có)."""
+        result.trace.append(line)
+        if self.on_step is not None:
+            self.on_step(line)
 
     async def _run_tool(self, mcp: Any, name: str, args: dict, step: int, result: AgentRunResult) -> str:
         """Thực thi 1 tool: bóc thought, gọi MCP, ghi LogLine và tự đọc lại nếu là submit_decision."""
@@ -174,8 +184,7 @@ class Agent:
             if self.verbose:
                 print(f"Observation: [bỏ qua lời gọi lặp] {output[:120]}")
 
-            result.trace.append(
-                LogLine(
+            self._record(result, LogLine(
                 ts=datetime.now().isoformat(timespec="seconds"), 
                 run_id=result.run_id,
                 question_id=result.question_id, 
@@ -204,7 +213,7 @@ class Agent:
             result.seen_calls.setdefault(call_key, step)
 
         # Thực hiện tool xong -> Ghi lại Log
-        result.trace.append(LogLine(
+        self._record(result, LogLine(
             ts=datetime.now().isoformat(timespec="seconds"), 
             run_id=result.run_id,
             question_id=result.question_id, 
@@ -220,7 +229,7 @@ class Agent:
             rb_res = await mcp.call_tool(VERIFY_TOOL, readback_args)
             readback_text = rb_res.content[0].text if rb_res.content else ""
             
-            result.trace.append(LogLine(
+            self._record(result, LogLine(
                 ts=datetime.now().isoformat(timespec="seconds"), 
                 run_id=result.run_id,
                 question_id=result.question_id, 
@@ -238,16 +247,23 @@ class Agent:
         self, 
         app_id: str, 
         question: Optional[str] = None,
-        question_id: Optional[str] = None
+        question_id: Optional[str] = None,
+        underwrite: Optional[bool] = None,
+        env: Optional[dict[str, str]] = None,
     ) -> AgentRunResult:
-        """  """
+        """Chạy một lượt.
+
+        underwrite: ép chế độ thẩm định (True) hoặc chỉ hỏi đáp (False); None = đoán từ câu hỏi.
+        env: biến môi trường thêm cho riêng tiến trình MCP của lượt này (phạm vi hồ sơ, mã lượt chạy).
+        """
 
         app_id = app_id.strip()
 
-        is_underwrite = is_underwrite_intent(app_id, question)
+        is_underwrite = is_underwrite_intent(app_id, question) if underwrite is None else underwrite
 
         query = question or f"Hãy thẩm định hồ sơ {app_id} theo quy trình chính sách FinCo và ghi nhận quyết định vào hệ thống."
         
+        started = time.monotonic()
         result = AgentRunResult(
             app_id=app_id, 
             run_id=f"{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}",
@@ -257,7 +273,7 @@ class Agent:
 
         try:
             # 1. Kết nối MCP Server & Discovery tools
-            async with Client(get_default_server_params()) as mcp:
+            async with Client(get_default_server_params(env)) as mcp:
 
                 # DISCOVERY
                 all_tools = to_openai_tools((await mcp.list_tools()).tools)
@@ -347,7 +363,7 @@ class Agent:
             question_id=result.question_id,
             step=result.trace[-1].step if result.trace else 0, 
             tool=ANSWER_TOOL,
-            args={"success": result.success, "error": result.error_message},
+            args={"success": result.success, "error": result.error_message, "seconds": round(time.monotonic() - started, 1)},
             result=result.final_answer or result.error_message or "", 
             usage=result.usage,
         )

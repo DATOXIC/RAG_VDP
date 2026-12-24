@@ -1,0 +1,19 @@
+version: 0.2
+env:
+  shell: bash
+phases:
+  pre_build:
+    commands:
+      - aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+  build:
+    commands:
+      - |
+        set -euo pipefail
+        for target in web embed; do
+          repo="$REGISTRY/finco-$target"
+          docker pull -q "$repo:cache" || true
+          docker build --target "$target" --cache-from "$repo:cache" --build-arg BUILDKIT_INLINE_CACHE=1 \
+            -t "$repo:$TAG" -t "$repo:cache" .
+          docker push -q "$repo:$TAG"
+          docker push -q "$repo:cache"
+        done

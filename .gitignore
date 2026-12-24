@@ -191,3 +191,14 @@ src/logs/
 
 # Word temp files
 ~$*
+
+# Bản web
+.venv-web/
+node_modules/
+web/dist/
+infra/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.example.tfvars
+.devdata/

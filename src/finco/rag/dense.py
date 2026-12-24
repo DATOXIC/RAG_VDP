@@ -2,6 +2,7 @@ from dataclasses import asdict
 from datetime import datetime
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 from typing import Optional
@@ -52,6 +53,22 @@ def get_model():
     return _MODEL_INSTANCE
 
 
+def _embed_remote(url: str, texts: list[str]) -> np.ndarray:
+    """Nhúng qua dịch vụ finco.embed_server: tiến trình này không phải nạp PyTorch và mô hình ~2 GB."""
+    import httpx
+
+    parts = []
+    with httpx.Client(timeout=60, transport=httpx.HTTPTransport(retries=2)) as client:
+        for i in range(0, len(texts), 16):
+            batch = texts[i:i + 16]
+            res = client.post(f"{url.rstrip('/')}/embed", json={"texts": batch})
+            res.raise_for_status()
+            if res.headers.get("x-model") != MODEL_NAME:
+                raise ValueError(f"Dịch vụ embedding chạy '{res.headers.get('x-model')}', cần '{MODEL_NAME}'.")
+            parts.append(np.frombuffer(res.content, dtype="<f4").reshape(len(batch), -1))
+    return np.vstack(parts)
+
+
 def embed(texts: list[str]) -> np.ndarray:
     """Nhúng danh sách văn bản thành ma trận vector NumPy (đã chuẩn hóa L2).
     Args:
@@ -62,6 +79,10 @@ def embed(texts: list[str]) -> np.ndarray:
 
     if not texts:
         return np.empty((0, 1024), dtype=np.float32)
+
+    url = os.environ.get("FINCO_EMBED_URL", "").strip()
+    if url:
+        return _embed_remote(url, texts)
 
     model = get_model()
 

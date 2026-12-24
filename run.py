@@ -42,7 +42,7 @@ def _api_key_ready() -> bool:
         get_client()
         return True
     except ValueError as e:
-        print(f"\n[!] {e}\n    Tạo file .env từ .env.example rồi điền GROQ_API_KEY (hoặc OPENAI_API_KEY).")
+        print(f"\n[!] {e}\n    Cấu hình LLM nằm trong file .env (mẫu và cách điền: .env.example).")
         return False
 
 

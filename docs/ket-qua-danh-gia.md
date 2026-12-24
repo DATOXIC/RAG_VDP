@@ -186,6 +186,54 @@ Công tắc `FINCO_NO_RAG=1` (trong `src/finco/tools.py`, mặc định tắt) l
 
 Không có RAG, agent từ chối chứ không bịa. Thí nghiệm chỉ gồm 9 ca, một lần chạy.
 
+### 2.7. Chọn mô hình cho bản web (Amazon Bedrock, 24/12/2026)
+
+Cùng 37 ca, không critic, mỗi mô hình chạy hai lần tại vùng Mumbai. Prompt đã khác lần đo A: có thêm câu nhắc về hồ sơ của nhân viên FinCo, nên không so trực tiếp từng ca với bảng 2.1.
+
+| Chỉ số | Qwen3 235B, lần 1 / 2 | gpt-oss-120b, lần 1 / 2 |
+|---|---|---|
+| Đạt toàn diện | 34 / 34 | 30 / 30 |
+| Đúng quyết định, 21 hồ sơ | 20 / 20 | **21 / 21** |
+| Thẩm định p95 (giây) | 33 / 32 | 25 / 27 |
+| Chi phí một lần chạy (USD, theo giá niêm yết) | 0,30 / 0,29 | 0,16 / 0,17 |
+| Câu trả lời lộ phần suy luận | 0 / 0 | 10 / 9 |
+
+**Chưa mô hình nào đạt điều kiện** (21/21 quyết định ở cả hai lần, trung bình từ 34/37 ca).
+
+- **Qwen3 235B** duyệt `APP-005` ở cả hai lần dù thiếu sao kê `SK_TK_6T`. Nó đã tra ra đúng quy định cần ba chứng từ nhưng không đối chiếu. Ngoài ra khẳng định sai ở N03 (hai lần), N02 (một lần) và trích dẫn thiếu ở `APP-003` (một lần).
+- **gpt-oss-120b** không sai quyết định hay mã lý do nào. Ca trượt chủ yếu do trích dẫn thiếu: từ chối vì DTI mà không trích CP-02, hoặc trích tài liệu giải thích thay cho chính sách gốc (S02, V01).
+- **C02 của gpt-oss-120b là lỗi chấm:** số tiền đúng (6 417 491) nhưng viết bằng khoảng trắng hẹp U+202F, bộ chấm chưa nhận ra. Tính lại thì mỗi lần là 31/37.
+- **Phần suy luận bị lộ:** Bedrock trả phần suy luận của gpt-oss trong thẻ `<reasoning>` ngay trong câu trả lời.
+
+**Sau khi sửa, gpt-oss-120b, hai lần:** lọc thẻ `<reasoning>`; `submit_decision` tự kiểm đủ chứng từ theo CP-02; câu nhắc nêu rõ chính sách phải trích ở từng bước; bộ chấm nhận khoảng trắng hẹp.
+
+| Chỉ số | Lần 1 / 2 |
+|---|---|
+| Đạt toàn diện | 33 / 33 |
+| Đúng quyết định, 21 hồ sơ | 21 / 21 |
+| Thẩm định p95 (giây) | 27 / 28 |
+| Câu trả lời lộ phần suy luận | 0 / 0 |
+
+Vẫn **thiếu một ca** so với điều kiện 34. Còn trượt: N03 (hai lần, khẳng định không cần bảo lãnh dù tài liệu không nói), V01 (hai lần, đáp án đúng nhưng trích CP-16 thay cho CP-01), S01 (hai lần, nêu đủ ba giấy tờ nhưng thiếu mã; lần 1 trích sai nguồn), C01 (một lần, thiếu trích CP-03), `APP-019` (một lần, trích thiếu).
+
+Bước kiểm chứng từ chưa phải chặn lần nào trong hai lượt này. Các chỗ sửa được chọn sau khi xem ca trượt trên chính bộ này, nên điểm có thể hơi lạc quan.
+
+**Qwen3 235B với cùng các sửa đổi, hai lần:**
+
+| Chỉ số | Lần 1 / 2 |
+|---|---|
+| Đạt toàn diện | 34 / 35 |
+| Đúng quyết định, 21 hồ sơ | **20** / 21 |
+| Thẩm định p95 (giây) | 36 / 31 |
+
+- `APP-005`: lần 1 Qwen vẫn định duyệt dù thiếu `SK_TK_6T`; mã đã chặn và nó chuyển sang yêu cầu bổ sung. Lần 2 tự làm đúng.
+- `APP-008`: lần 1 Qwen duyệt khách 59 tuổi trong khi trần là 58. Lý do nó ghi kèm quyết định duyệt là "Sai, tuổi 59 vượt quá 58. Đang kiểm tra lại...". Hệ thống không cho ghi đè nên quyết định sai nằm lại.
+- Ca trượt khác: N03 (hai lần), M02 (lần 1, thiếu mã chứng từ), S02 (lần 2, thiếu trích CP-04).
+
+**Kết luận:** chọn `gpt-oss-120b`. Qua bốn lần chạy, nó đúng 84/84 quyết định; Qwen đúng 81/84 và cả ba lần sai đều là duyệt hồ sơ không được duyệt. `gpt-oss-120b` vẫn thiếu một ca so với điều kiện 34/37; chủ dự án chấp nhận mức này cho bản demo dùng dữ liệu giả.
+
+Log: `logs/eval_20261224_040704.jsonl`, `_040710` (Qwen), `_042250`, `_042256` (gpt-oss), `_043935`, `_043942` (gpt-oss sau khi sửa), `_050513`, `_050520` (Qwen sau khi sửa).
+
 ## 3. Phân tích lỗi
 
 ### 3.1. Model nhỏ: lỗi tuân thủ quy trình

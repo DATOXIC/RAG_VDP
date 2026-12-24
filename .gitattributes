@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# Chạy trên Linux: CRLF làm hỏng script
+*.sh text eol=lf
+infra/files/* text eol=lf
+Dockerfile text eol=lf

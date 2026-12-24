@@ -1,0 +1,14 @@
+# Bản web (api + worker). Tách khỏi requirements.txt để danh sách thư viện của đồ án giữ nguyên.
+# Không có PyTorch: embedding gọi sang dịch vụ finco.embed_server (requirements-embed.txt).
+openai==3.26.1
+mcp==2.2.0
+python-dotenv==1.2.4
+rank-bm25==0.2.2
+numpy==2.5.3
+tiktoken==0.14.0
+fastapi==0.168.4
+uvicorn==0.58.0
+httpx==0.29.0
+psycopg[binary,pool]==3.3.11
+boto3==1.45.7
+pyjwt[crypto]==2.15.1

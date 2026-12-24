@@ -53,6 +53,7 @@ class TestNormalize(unittest.TestCase):
     def test_thousand_separators_and_decimals(self):
         self.assertEqual(sc.normalize("6.417.491 đồng"), sc.normalize("6,417,491 đồng"))
         self.assertIn("6417491", sc.normalize("PMT = 6.417.491 VNĐ"))
+        self.assertIn("6417491", sc.normalize("PMT = 6\u202f417\u202f491 VNĐ"))
         self.assertEqual(sc.normalize("15,5 %"), "15.5%")
         self.assertIn(sc.normalize("24,6"), sc.normalize("DTI = 24,62%"))
 

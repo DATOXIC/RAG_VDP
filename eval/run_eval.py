@@ -37,7 +37,8 @@ MAX_INFRA_FAILS = 2
 def is_infra_error(error: Optional[str]) -> bool:
     """Lỗi hạ tầng (hết hạn mức, quá TPM, mạng), không phải lỗi quyết định của agent."""
     e = (error or "").lower()
-    return any(k in e for k in ("ratelimit", "rate_limit", "429", "413", "tokens per", "timeout", "connection"))
+    return any(k in e for k in ("ratelimit", "rate_limit", "429", "413", "tokens per", "timeout", "connection",
+                               "credentials", "quyền aws", "đăng nhập aws", "permissiondenied", "authenticationerror"))
 
 
 
@@ -51,6 +52,7 @@ def record_from_result(question_id: str, result: Any) -> RunRecord:
         success=result.success,
         error=result.error_message,
         complete=True,
+        seconds=result.answer_log.args.get("seconds") if getattr(result, "answer_log", None) else None,
     )
 
 # --------------------------------------------------------------------------- nạp dữ liệu
@@ -174,6 +176,9 @@ def print_report(scores: list[QuestionScore], summary: dict[str, Any]) -> None:
     print(f"{'Số lời gọi tool / câu':<52}: {summary['avg_tool_calls']}")
     print(f"{'Số lần gọi LLM / câu':<52}: {summary['avg_llm_calls']}")
     print(f"{'Token prompt / completion (tổng)':<52}: {summary['total_prompt_tokens']} / {summary['total_completion_tokens']}")
+    print(f"{'  trong đó đọc từ bộ nhớ đệm / suy luận':<52}: {summary['total_cached_tokens']} / {summary['total_reasoning_tokens']}")
+    if summary["underwrite_p95_seconds"] is not None:
+        print(f"{'Thời gian thẩm định p95 (giây)':<52}: {summary['underwrite_p95_seconds']}")
     print("=" * 100 + "\n")
 
 
