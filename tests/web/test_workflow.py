@@ -95,6 +95,10 @@ ENDPOINTS = {
     ("GET", "/applications/APP-001/documents/CCCD"): {"officer", "manager", "council"},
     ("POST", "/questions"): {"officer", "manager", "council", "compliance"},
     ("GET", "/questions"): {"officer", "manager", "council", "compliance"},
+    ("GET", "/chat/threads"): {"officer", "manager", "council", "compliance"},
+    ("GET", "/chat/threads/00000000-0000-0000-0000-000000000000"): {"officer", "manager", "council", "compliance"},
+    ("GET", "/policies"): {"officer", "manager", "council", "compliance", "admin"},
+    ("GET", "/policies/CP-01/v2"): {"officer", "manager", "council", "compliance", "admin"},
     ("GET", "/users"): {"admin"},
     ("GET", "/officers"): {"manager"},
     ("GET", "/access-log"): {"compliance"},
@@ -112,7 +116,12 @@ def test_role_matrix(team):
 
 def test_every_route_is_in_the_matrix(repo):
     app = create_app(repo, Queue(), AUTH)
-    known = {(m, "/api" + p.replace("APP-001", "{app_id}").replace("CCCD", "{code}")) for m, p in ENDPOINTS}
+    known = {
+        (m, "/api" + p.replace("APP-001", "{app_id}").replace("CCCD", "{code}")
+         .replace("00000000-0000-0000-0000-000000000000", "{thread_id}")
+         .replace("CP-01", "{doc_id}").replace("v2", "{version}"))
+        for m, p in ENDPOINTS
+    }
     known |= {("GET", p) for p in ("/api/health", "/api/ready", "/api/config", "/api/me", "/api/runs/{run_id}")}
     assert {(m, r.path) for r in app.routes for m in r.methods if m != "HEAD"} == known
 
