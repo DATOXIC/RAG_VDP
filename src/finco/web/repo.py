@@ -31,6 +31,10 @@ class UnknownApplication(Exception):
     pass
 
 
+class DecisionConflict(Exception):
+    """Xung đột nghiệp vụ khi ghi quyết định chính thức (HTTP 409)."""
+
+
 class LostLease(Exception):
     """Lượt chạy đã được worker khác nhận lại: dừng, không ghi thêm."""
 
@@ -64,11 +68,15 @@ class Repo:
             rows = c.execute(
                 """
                 SELECT a.app_id, a.applicant_name, a.amount, a.term_months, a.income_type, a.submitted_date,
-                       r.id AS run_id, r.status AS run_status, rec.decision
+                       a.status, a.assigned_to,
+                       r.id AS run_id, r.status AS run_status, rec.decision,
+                       d.decision AS official_decision
                 FROM applications a
                 LEFT JOIN LATERAL (SELECT id, status, attempt FROM runs WHERE app_id = a.app_id AND kind = 'underwrite'
                                    ORDER BY created_at DESC LIMIT 1) r ON true
                 LEFT JOIN recommendations rec ON rec.run_id = r.id AND rec.attempt = r.attempt AND r.status = 'succeeded'
+                LEFT JOIN LATERAL (SELECT decision FROM decisions WHERE app_id = a.app_id
+                                   ORDER BY created_at DESC LIMIT 1) d ON true
                 WHERE a.app_id ILIKE %(p)s OR a.applicant_name ILIKE %(p)s
                 ORDER BY a.app_id LIMIT %(limit)s OFFSET %(offset)s
                 """, {"p": pattern, "limit": limit, "offset": offset}).fetchall()
@@ -77,6 +85,161 @@ class Repo:
     def get_application(self, app_id: str) -> Optional[dict]:
         with self.pool.connection() as c:
             return c.execute("SELECT * FROM applications WHERE app_id = %s", (app_id,)).fetchone()
+
+    def latest_recommendation(self, app_id: str) -> Optional[dict]:
+        """Đề xuất AI gần nhất đã hoàn tất của một hồ sơ."""
+        with self.pool.connection() as c:
+            return c.execute(
+                """
+                SELECT rec.run_id, rec.decision, rec.reason_codes, rec.decided_at
+                FROM runs r
+                JOIN recommendations rec ON rec.run_id = r.id AND rec.attempt = r.attempt
+                WHERE r.app_id = %s AND r.kind = 'underwrite' AND r.status = 'succeeded'
+                ORDER BY r.created_at DESC LIMIT 1
+                """, (app_id,),
+            ).fetchone()
+
+    def list_decisions(self, app_id: str, limit: int = 50) -> list[dict]:
+        """Lịch sử quyết định chính thức của con người cho một hồ sơ, mới nhất trước."""
+        with self.pool.connection() as c:
+            return c.execute(
+                """
+                SELECT d.id, d.app_id, d.run_id, d.decided_by, u.username AS decided_by_username,
+                       d.actor_role, d.decision, d.reason_codes, d.reason,
+                       d.rule_decision, d.rule_codes, d.ai_decision, d.overrode_ai, d.created_at
+                FROM decisions d
+                JOIN users u ON u.sub = d.decided_by
+                WHERE d.app_id = %s
+                ORDER BY d.created_at DESC LIMIT %s
+                """, (app_id, limit),
+            ).fetchall()
+
+    def create_decision(
+        self,
+        *,
+        app_id: str,
+        decided_by: str,
+        actor_role: str,
+        decision: str,
+        reason_codes: list[str],
+        reason: str,
+        rule_decision: str,
+        rule_codes: list[str],
+        required_approver: Optional[str],
+        ai_decision: Optional[str],
+        overrode_ai: bool,
+        run_id: Optional[uuid.UUID] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> tuple[dict, bool]:
+        """Ghi quyết định chính thức của con người, cập nhật trạng thái hồ sơ và ghi access_log trong cùng transaction."""
+        next_status = {
+            "approve": "approved",
+            "reject": "rejected",
+            "need_info": "need_info",
+            "escalate": "pending_council" if (required_approver == "council" or actor_role == "manager") else "pending_manager",
+        }[decision]
+
+        with self.pool.connection() as c:
+            with c.transaction():
+                app_row = c.execute("SELECT app_id FROM applications WHERE app_id = %s FOR UPDATE", (app_id,)).fetchone()
+                if app_row is None:
+                    raise UnknownApplication(app_id)
+
+                if idempotency_key:
+                    old = c.execute(
+                        """
+                        SELECT d.id, d.app_id, d.run_id, d.decided_by, u.username AS decided_by_username,
+                               d.actor_role, d.decision, d.reason_codes, d.reason,
+                               d.rule_decision, d.rule_codes, d.ai_decision, d.overrode_ai, d.created_at,
+                               a.status AS application_status
+                        FROM decisions d
+                        JOIN users u ON u.sub = d.decided_by
+                        JOIN applications a ON a.app_id = d.app_id
+                        WHERE d.decided_by = %s AND d.idempotency_key = %s
+                        """, (decided_by, idempotency_key),
+                    ).fetchone()
+                    if old:
+                        return old, False
+
+                if run_id is not None:
+                    ok_run = c.execute(
+                        "SELECT 1 FROM runs WHERE id = %s AND app_id = %s AND kind = 'underwrite'",
+                        (run_id, app_id),
+                    ).fetchone()
+                    if ok_run is None:
+                        raise DecisionConflict("Lượt chạy AI được tham chiếu không thuộc hồ sơ này.")
+
+                if decision == "approve":
+                    last = c.execute(
+                        "SELECT decision, decided_by FROM decisions WHERE app_id = %s ORDER BY created_at DESC LIMIT 1",
+                        (app_id,),
+                    ).fetchone()
+                    if last and last["decision"] == "escalate" and last["decided_by"] == decided_by:
+                        raise DecisionConflict("Người đã chuyển hồ sơ lên cấp trên không được tự duyệt ở cấp trên.")
+
+                dec_id = uuid.uuid4()
+                clean_reason = reason.replace("\x00", "").strip()
+                inserted = c.execute(
+                    """
+                    INSERT INTO decisions (
+                        id, app_id, run_id, decided_by, actor_role, decision, reason_codes, reason,
+                        rule_decision, rule_codes, ai_decision, overrode_ai, idempotency_key
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    RETURNING id, app_id, run_id, decided_by, actor_role, decision, reason_codes, reason,
+                              rule_decision, rule_codes, ai_decision, overrode_ai, created_at
+                    """,
+                    (
+                        dec_id, app_id, run_id, decided_by, actor_role, decision, Jsonb(reason_codes), clean_reason,
+                        rule_decision, Jsonb(rule_codes), ai_decision, overrode_ai, idempotency_key,
+                    ),
+                ).fetchone()
+                c.execute("UPDATE applications SET status = %s WHERE app_id = %s", (next_status, app_id))
+                c.execute(
+                    "INSERT INTO access_log (actor_sub, actor_role, action, app_id, detail) VALUES (%s, %s, %s, %s, %s)",
+                    (decided_by, actor_role, "create_decision", app_id,
+                     Jsonb({"decision_id": str(dec_id), "decision": decision, "overrode_ai": overrode_ai})),
+                )
+                user_row = c.execute("SELECT username FROM users WHERE sub = %s", (decided_by,)).fetchone()
+                inserted["decided_by_username"] = user_row["username"] if user_row else decided_by
+                inserted["application_status"] = next_status
+                return inserted, True
+
+    def log_access(
+        self,
+        *,
+        actor_sub: str,
+        actor_role: str,
+        action: str,
+        app_id: Optional[str] = None,
+        detail: Optional[dict[str, Any]] = None,
+    ) -> None:
+        """Ghi một dòng nhật ký truy cập vào bảng access_log (chỉ thêm mới)."""
+        with self.pool.connection() as c:
+            c.execute(
+                "INSERT INTO access_log (actor_sub, actor_role, action, app_id, detail) VALUES (%s, %s, %s, %s, %s)",
+                (actor_sub, actor_role, action, app_id, Jsonb(detail or {})),
+            )
+
+    def list_access_log(self, *, app_id: Optional[str] = None, limit: int = 50, offset: int = 0) -> tuple[list[dict], int]:
+        """Danh sách nhật ký truy cập cho vai trò tuân thủ, có phân trang và lọc theo hồ sơ."""
+        with self.pool.connection() as c:
+            total = c.execute(
+                "SELECT count(*) AS n FROM access_log WHERE (%s::text IS NULL OR app_id = %s)",
+                (app_id, app_id),
+            ).fetchone()["n"]
+            rows = c.execute(
+                """
+                SELECT l.id, l.actor_sub, u.username AS actor_username, l.actor_role,
+                       l.action, l.app_id, l.detail, l.created_at
+                FROM access_log l
+                JOIN users u ON u.sub = l.actor_sub
+                WHERE (%s::text IS NULL OR l.app_id = %s)
+                ORDER BY l.created_at DESC, l.id DESC
+                LIMIT %s OFFSET %s
+                """, (app_id, app_id, limit, offset),
+            ).fetchall()
+        return rows, total
 
     # ------------------------------------------------------------------ tạo và đọc lượt chạy
     def create_run(self, *, user: str, kind: str, app_id: Optional[str], question: Optional[str],

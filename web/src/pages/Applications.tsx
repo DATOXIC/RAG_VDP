@@ -1,20 +1,21 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, useParams } from "react-router";
-import { api, isActive, useGet, useRun, type ApiError, type Application, type ApplicationRow } from "../api";
-import { DECISION, DOC, ceiling, day, figures, initials, percent, time, vnd, type Figures } from "../format";
+import { api, isActive, useGet, useRun, type ApiError, type Application, type ApplicationRow, type Decision, type Me, type OfficialDecision, type RuleCheck } from "../api";
+import { APP_STATUS, CODES_BY_DECISION, DECISION, DOC, REASON, ROLE, ceiling, day, figures, initials, percent, time, vnd, type Figures } from "../format";
 import { Icon, type IconName } from "../icons";
 import { RunView } from "../RunView";
 
 function Tag({ row }: { row: ApplicationRow }) {
   const [tone, icon, text]: [string, IconName, string] =
-    isActive(row.run_status) ? ["none", "rerun", "Đang xử lý"]
+    row.official_decision ? [row.official_decision, row.official_decision, DECISION[row.official_decision]]
+      : isActive(row.run_status) ? ["none", "rerun", "Đang xử lý"]
       : row.decision ? [row.decision, row.decision, `AI: ${DECISION[row.decision]}`]
       : row.run_status === "failed" ? ["reject", "failed", "Chạy lỗi"]
       : ["none", "none", "Chưa thẩm định"];
   return <span className={`tag ${tone}`}><Icon name={icon} size={11} stroke={3.5} />{text}</span>;
 }
 
-export function Applications() {
+export function Applications({ me }: { me: Me }) {
   const { appId } = useParams();
   const [q, setQ] = useState("");
   const [version, setVersion] = useState(0);
@@ -51,7 +52,7 @@ export function Applications() {
         </ul>
       </aside>
       <main className="desk">
-        {appId ? <File key={appId} appId={appId} onChange={() => setVersion((v) => v + 1)} />
+        {appId ? <File key={appId} appId={appId} me={me} onChange={() => setVersion((v) => v + 1)} />
           : <p className="soft empty">Chọn một hồ sơ ở danh sách để xem chi tiết và chạy thẩm định.</p>}
       </main>
     </div>
@@ -60,7 +61,7 @@ export function Applications() {
 
 const Skeleton = ({ label }: { label: string }) => <div role="status"><b>{label}</b><div className="sk" /><div className="sk" /><div className="sk" /></div>;
 
-function File({ appId, onChange }: { appId: string; onChange: () => void }) {
+function File({ appId, me, onChange }: { appId: string; me: Me; onChange: () => void }) {
   const [version, setVersion] = useState(0);
   const file = useGet<Application>(`/applications/${appId}`, version);
   const [picked, setPicked] = useState<string | null>(null);
@@ -95,9 +96,22 @@ function File({ appId, onChange }: { appId: string; onChange: () => void }) {
   };
   const offline = [file.error, runError].some((e) => e?.status === 0);
   const busy = sending || isActive(run?.status);
-  const sum = run ? figures(run.steps) : null;
-  const cap = run ? ceiling(run.steps, run.recommendation?.cited_docs) : null;
+  const rule = app.rule_check;
+  const ruleFigures: Figures | null =
+    rule && rule.monthly_payment !== null && rule.qualified_income !== null && rule.dti !== null && app.existing_debt_monthly !== null
+      ? {
+        payment: rule.monthly_payment,
+        income: rule.qualified_income,
+        debt: app.existing_debt_monthly,
+        total: rule.monthly_payment + app.existing_debt_monthly,
+        ratio: Math.round(rule.dti * 10000) / 100,
+      }
+      : null;
+  const sum = (run ? figures(run.steps) : null) ?? ruleFigures;
+  const cap = (run ? ceiling(run.steps, run.recommendation?.cited_docs) : null) ?? (rule?.max_dti ? Math.round(rule.max_dti * 100) : null);
   const pending = isActive(run?.status) ? "Đang tính" : "Chưa tính";
+  const statusLabel = app.status ? APP_STATUS[app.status] : "Chưa có quyết định chính thức";
+  const settledStatus = app.status === "approved" || app.status === "rejected";
 
   return (
     <article className="file">
@@ -115,7 +129,7 @@ function File({ appId, onChange }: { appId: string; onChange: () => void }) {
             <h1>{app.applicant_name}</h1>
             <p className="who-meta"><span>{app.app_id}</span><span>{app.product}</span><span>Nộp ngày {day(app.submitted_date)}</span></p>
           </div>
-          <span className="state">Chưa có quyết định chính thức</span>
+          <span className={settledStatus ? "state solid" : "state"}>{statusLabel}</span>
           <button className="btn" onClick={start} disabled={busy || offline}>
             <Icon name="rerun" stroke={2.2} />{busy ? "Đang thẩm định…" : app.runs.length ? "Thẩm định lại" : "Thẩm định bằng AI"}
           </button>
@@ -174,6 +188,18 @@ function File({ appId, onChange }: { appId: string; onChange: () => void }) {
         {run ? <RunView key={run.id} run={run} />
           : runId ? !runError && <Skeleton label="Đang tải kết quả…" />
           : <div className="box"><b>Chưa thẩm định</b><p>Bấm “Thẩm định bằng AI” để AI đọc hồ sơ, tra chính sách và đề xuất. Thường mất dưới nửa phút.</p></div>}
+
+        {rule && (
+          <DecisionPanel
+            app={app}
+            rule={rule}
+            me={me}
+            runId={run?.id ?? null}
+            aiDecision={run?.recommendation?.decision ?? null}
+            disabled={offline}
+            onSaved={reload}
+          />
+        )}
       </aside>
     </article>
   );
@@ -206,5 +232,125 @@ function Capacity({ sum, cap }: { sum: Figures; cap: number | null }) {
         <div><dt><i />{left < 0 ? "Thiếu so với thu nhập" : "Thu nhập còn lại"}</dt><dd>{vnd(Math.abs(left))}</dd></div>
       </dl>
     </>
+  );
+}
+
+/** Khối kiểm tra luật cứng, form chốt quyết định chính thức và lịch sử quyết định. */
+function DecisionPanel({
+  app, rule, me, runId, aiDecision, disabled, onSaved,
+}: {
+  app: Application; rule: RuleCheck; me: Me; runId: string | null; aiDecision: Decision | null;
+  disabled: boolean; onSaved: () => void;
+}) {
+  const [choice, setChoice] = useState<Decision>(rule.decision);
+  const [codes, setCodes] = useState<string[]>(rule.reason_codes);
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
+  const pickDecision = (d: Decision) => {
+    setChoice(d);
+    const allowed = CODES_BY_DECISION[d];
+    const defaults = d === rule.decision ? rule.reason_codes.filter((c) => allowed.includes(c)) : [];
+    setCodes(defaults.length ? defaults : [allowed[0]]);
+    setErr(null);
+    setSavedNotice(null);
+  };
+
+  const toggleCode = (code: string) => {
+    setCodes((prev) => (prev.includes(code) ? (prev.length > 1 ? prev.filter((c) => c !== code) : prev) : [...prev, code]));
+  };
+
+  const needsReason = choice !== rule.decision || (aiDecision !== null && choice !== aiDecision);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setErr(null);
+    setSavedNotice(null);
+    try {
+      await api<{ decision: OfficialDecision; created: boolean }>(`/applications/${app.app_id}/decisions`, {
+        method: "POST",
+        key: crypto.randomUUID(),
+        body: { decision: choice, reason_codes: codes, reason: reason.trim(), run_id: runId },
+      });
+      setReason("");
+      setSavedNotice(`Đã ghi nhận quyết định “${DECISION[choice]}”.`);
+      onSaved();
+    } catch (e) {
+      setErr((e as ApiError).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const decisions = app.decisions ?? [];
+  return (
+    <section className="decide" aria-label="Quyết định chính thức">
+      <div className="rule-bar">
+        <div className="rule-head">
+          <b>Kiểm tra luật cứng (CP-01 {rule.policy_version})</b>
+          <span className={`tag ${rule.decision}`}>{DECISION[rule.decision]}</span>
+        </div>
+        <p className="soft">
+          {rule.reason_codes.map((c) => REASON[c] ?? c).join("; ")}
+          {rule.required_approver ? ` · Thẩm quyền: ${ROLE[rule.required_approver] ?? rule.required_approver}` : ""}
+        </p>
+      </div>
+
+      <form className="decide-form" onSubmit={submit}>
+        <div className="decide-head">
+          <h2>Quyết định chính thức</h2>
+          <span className="soft">{ROLE[me.role] ?? me.role}</span>
+        </div>
+        <div className="decide-choices" role="group" aria-label="Chọn quyết định">
+          {(["approve", "reject", "escalate", "need_info"] as Decision[]).map((d) => (
+            <button key={d} type="button" className={`chip ${d === choice ? d : ""}`} aria-pressed={d === choice} onClick={() => pickDecision(d)}>
+              {DECISION[d]}
+            </button>
+          ))}
+        </div>
+        <div className="chips" role="group" aria-label="Mã lý do">
+          {CODES_BY_DECISION[choice].map((c) => (
+            <button key={c} type="button" className="chip" aria-pressed={codes.includes(c)} onClick={() => toggleCode(c)}>
+              {REASON[c] ?? c}
+            </button>
+          ))}
+        </div>
+        <label className="decide-reason">
+          <span className="soft">
+            {needsReason ? "Lý do giải trình (bắt buộc vì khác AI hoặc luật cứng)" : "Ghi chú quyết định (tùy chọn)"}
+          </span>
+          <textarea rows={2} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)}
+            placeholder={needsReason ? "Nêu rõ căn cứ tối thiểu 5 ký tự…" : "Ghi chú thêm nếu cần"} />
+        </label>
+        {err && <p className="warn" role="alert">{err}</p>}
+        {savedNotice && <p className="ok" role="status">{savedNotice}</p>}
+        <button className="btn" disabled={saving || disabled || (needsReason && reason.trim().length < 5)}>
+          {saving ? "Đang lưu quyết định…" : `Xác nhận: ${DECISION[choice]}`}
+        </button>
+      </form>
+
+      {decisions.length > 0 && (
+        <div className="history-list">
+          <h2>Lịch sử quyết định ({decisions.length})</h2>
+          <ul>
+            {decisions.map((d) => (
+              <li key={d.id} className="dec-item">
+                <div className="dec-top">
+                  <span className={`tag ${d.decision}`}>{DECISION[d.decision]}</span>
+                  <span className="soft">{time(d.created_at)}</span>
+                </div>
+                <p className="strong">{d.decided_by_username} · {ROLE[d.actor_role] ?? d.actor_role}</p>
+                <p className="soft">{d.reason_codes.map((c) => REASON[c] ?? c).join("; ")}</p>
+                {d.reason && <p>{d.reason}</p>}
+                {d.overrode_ai && <span className="soft">Khác đề xuất AI</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
   );
 }

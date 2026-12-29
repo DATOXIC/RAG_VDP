@@ -57,8 +57,9 @@ def h(**kw):
 def test_bad_tokens_are_401(api, bad):
     headers = {"Authorization": f"Bearer {bad}"} if bad else {}
     for method, path in (("GET", "/api/me"), ("GET", "/api/applications"), ("GET", "/api/applications/APP-001"),
-                         ("POST", "/api/applications/APP-001/runs"), ("POST", "/api/questions"),
-                         ("GET", "/api/questions"), ("GET", f"/api/runs/{uuid.uuid4()}")):
+                         ("POST", "/api/applications/APP-001/runs"), ("POST", "/api/applications/APP-001/decisions"),
+                         ("POST", "/api/questions"), ("GET", "/api/questions"), ("GET", f"/api/runs/{uuid.uuid4()}"),
+                         ("GET", "/api/access-log")):
         assert api.request(method, path, headers=headers).status_code == 401, path
 
 
@@ -151,3 +152,49 @@ def test_auth_must_be_configured(monkeypatch):
         monkeypatch.delenv(n, raising=False)
     with pytest.raises(RuntimeError, match="Thiếu cấu hình đăng nhập"):
         from_env()
+
+
+def test_decisions_rules_guard_and_access_log(api, repo):
+    # Chuyên viên xem hồ sơ -> trả kèm rule_check và ghi access_log
+    detail = api.get("/api/applications/APP-014", headers=h()).json()
+    assert detail["rule_check"]["decision"] == "approve"
+    assert detail["decisions"] == []
+
+    # Không cấp nào (kể cả council) được duyệt hồ sơ vượt trần DTI (APP-003)
+    bad_dti = api.post("/api/applications/APP-003/decisions", headers=h(sub="c1", groups=("council",)),
+                       json={"decision": "approve", "reason_codes": ["APPROVED"], "reason": "Cố duyệt"})
+    assert bad_dti.status_code == 400
+
+    # Hồ sơ 350 triệu (APP-011): officer không được duyệt (403), phải escalate lên manager
+    assert api.post("/api/applications/APP-011/decisions", headers=h(),
+                    json={"decision": "approve", "reason_codes": ["APPROVED"]}).status_code == 403
+    esc = api.post("/api/applications/APP-011/decisions", headers={**h(), "Idempotency-Key": "dec-1"},
+                   json={"decision": "escalate", "reason_codes": ["ESCALATE_MANAGER"], "reason": "Vượt 200 triệu"})
+    assert esc.status_code == 201 and esc.json()["created"]
+    assert esc.json()["decision"]["application_status"] == "pending_manager"
+
+    # Idempotency replay -> 200 và không tạo bản ghi mới
+    replay = api.post("/api/applications/APP-011/decisions", headers={**h(), "Idempotency-Key": "dec-1"},
+                      json={"decision": "escalate", "reason_codes": ["ESCALATE_MANAGER"], "reason": "Vượt 200 triệu"})
+    assert replay.status_code == 200 and not replay.json()["created"]
+    assert replay.json()["decision"]["id"] == esc.json()["decision"]["id"]
+
+    # Người chuyển cấp (u1) không được tự duyệt dù có quyền manager (409)
+    assert api.post("/api/applications/APP-011/decisions", headers=h(sub="u1", groups=("manager",)),
+                    json={"decision": "approve", "reason_codes": ["APPROVED"], "reason": "Tự duyệt"}).status_code == 409
+
+    # Trưởng phòng khác (m1) duyệt thành công -> 201, status = approved
+    ok = api.post("/api/applications/APP-011/decisions", headers=h(sub="m1", groups=("manager",)),
+                  json={"decision": "approve", "reason_codes": ["APPROVED"], "reason": "Đủ điều kiện duyệt"})
+    assert ok.status_code == 201 and ok.json()["decision"]["application_status"] == "approved"
+
+    # Hồ sơ nhân viên FinCo (APP-018): chỉ council được duyệt
+    assert api.post("/api/applications/APP-018/decisions", headers=h(sub="m1", groups=("manager",)),
+                    json={"decision": "approve", "reason_codes": ["APPROVED"], "reason": "Duyệt"}).status_code == 403
+    assert api.post("/api/applications/APP-018/decisions", headers=h(sub="c1", groups=("council",)),
+                    json={"decision": "approve", "reason_codes": ["APPROVED"], "reason": "Hội đồng duyệt"}).status_code == 201
+
+    # Chỉ vai trò compliance được đọc access-log
+    assert api.get("/api/access-log", headers=h()).status_code == 403
+    logs = api.get("/api/access-log?app_id=APP-011", headers=h(sub="comp1", groups=("compliance",)))
+    assert logs.status_code == 200 and logs.json()["total"] == 2

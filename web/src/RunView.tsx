@@ -78,6 +78,19 @@ export function RunView({ run }: { run: Run }) {
         <div className="warn" role="alert"><b>Lượt chạy bị lỗi</b><p>{FAILURE[run.error_code ?? ""] ?? FAILURE.internal}</p></div>
       )}
 
+      {run.cross_check?.status === "decision_mismatch" && (
+        <div className="warn" role="alert">
+          <b>Cảnh báo: Đề xuất AI lệch với kiểm tra luật cứng</b>
+          <p>{run.cross_check.summary}</p>
+        </div>
+      )}
+      {run.cross_check?.status === "code_mismatch" && (
+        <div className="caution" role="alert">
+          <b>Lưu ý: Mã lý do AI khác kiểm tra luật cứng</b>
+          <p>{run.cross_check.summary}</p>
+        </div>
+      )}
+
       {rec && (
         <>
           <section className={`prop ${rec.decision}`}>
@@ -87,7 +100,7 @@ export function RunView({ run }: { run: Run }) {
             </div>
             <p className="prop-codes">{rec.reason_codes.map((c) => REASON[c] ?? c).join("; ")}</p>
             <p>{rec.reason}</p>
-            <b>Chưa phải quyết định chính thức</b>
+            <b>{run.cross_check?.status === "match" ? "Khớp kiểm tra luật cứng · Chưa phải quyết định chính thức" : "Chưa phải quyết định chính thức"}</b>
           </section>
           <Citations docs={rec.cited_docs} steps={run.steps} />
         </>

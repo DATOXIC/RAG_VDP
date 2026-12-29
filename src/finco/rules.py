@@ -161,6 +161,7 @@ class GuardVerdict:
 
     allowed: bool
     reason: Optional[str] = None
+    code: Optional[str] = None
 
 
 def _parse_iso_date(value: str, field_name: str) -> date:
@@ -440,29 +441,32 @@ def validate_human_decision(
     clean_decision = decision.strip().lower()
 
     if role not in _APPROVAL_RANK:
-        return GuardVerdict(False, f"Vai trò '{actor_role}' không có thẩm quyền ra quyết định tín dụng.")
+        return GuardVerdict(False, f"Vai trò '{actor_role}' không có thẩm quyền ra quyết định tín dụng.", "role_forbidden")
 
     if clean_decision not in REASON_CODES_BY_DECISION:
-        return GuardVerdict(False, f"Quyết định '{decision}' không hợp lệ.")
+        return GuardVerdict(False, f"Quyết định '{decision}' không hợp lệ.", "invalid_decision")
 
     if clean_decision == "approve":
         if rule.decision == "reject":
             return GuardVerdict(
                 False,
                 f"Không cấp nào được duyệt hồ sơ vi phạm điều kiện từ chối ({', '.join(rule.reason_codes)}).",
+                "rule_violation",
             )
         if rule.decision == "need_info":
             return GuardVerdict(
                 False,
                 f"Không thể duyệt hồ sơ khi còn thiếu thông tin/chứng từ ({', '.join(rule.reason_codes)}).",
+                "rule_violation",
             )
         if rule.required_approver is None or _APPROVAL_RANK[role] < _APPROVAL_RANK[rule.required_approver]:
             return GuardVerdict(
                 False,
                 f"Vai trò '{role}' không đủ thẩm quyền duyệt hồ sơ này (cần tối thiểu '{rule.required_approver}').",
+                "insufficient_authority",
             )
 
     if clean_decision == "escalate" and role == "council":
-        return GuardVerdict(False, "Hội đồng tín dụng là cấp cao nhất, không thể chuyển cấp tiếp.")
+        return GuardVerdict(False, "Hội đồng tín dụng là cấp cao nhất, không thể chuyển cấp tiếp.", "cannot_escalate")
 
     return GuardVerdict(True)

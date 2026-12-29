@@ -9,6 +9,7 @@ import { BrowserRouter, Navigate, NavLink, Route, Routes } from "react-router";
 import { api, type ApiError, type Me } from "./api";
 import { initAuth, needsLogin, signIn, signOut } from "./auth";
 import { Icon, Logo, type IconName } from "./icons";
+import { AccessLog } from "./pages/AccessLog";
 import { Applications } from "./pages/Applications";
 import { Ask } from "./pages/Ask";
 
@@ -23,26 +24,42 @@ const Soon = ({ icon, children }: { icon: IconName; children: ReactNode }) => (
   <span className="nav soon"><Icon name={icon} size={22} stroke={1.8} />{children}<small>sắp có</small></span>
 );
 
-function App() {
+function App({ me }: { me: Me }) {
+  const isCompliance = me.role === "compliance";
+  const isCredit = me.role === "officer" || me.role === "manager" || me.role === "council";
   return (
     <BrowserRouter>
       <div className="app">
         <nav className="rail" aria-label="Điều hướng chính">
           <span className="logo"><Logo />FinCo</span>
-          <NavLink to="/" className={({ isActive }) => (isActive || location.pathname.startsWith("/ho-so") ? "nav active" : "nav")}>
-            <Icon name="folder" size={22} stroke={1.8} />Hồ sơ
-          </NavLink>
-          <NavLink to="/hoi" className="nav"><Icon name="chat" size={22} stroke={1.8} />Hỏi chính sách</NavLink>
+          {isCredit && (
+            <>
+              <NavLink to="/" className={({ isActive }) => (isActive || location.pathname.startsWith("/ho-so") ? "nav active" : "nav")}>
+                <Icon name="folder" size={22} stroke={1.8} />Hồ sơ
+              </NavLink>
+              <NavLink to="/hoi" className="nav"><Icon name="chat" size={22} stroke={1.8} />Hỏi chính sách</NavLink>
+            </>
+          )}
           <Soon icon="overview">Tổng quan</Soon>
-          <Soon icon="shield">Phê duyệt</Soon>
-          <Soon icon="list">Nhật ký</Soon>
+          {isCompliance ? (
+            <NavLink to="/nhat-ky" className={({ isActive }) => (isActive ? "nav active" : "nav")}>
+              <Icon name="list" size={22} stroke={1.8} />Nhật ký
+            </NavLink>
+          ) : (
+            <Soon icon="list">Nhật ký</Soon>
+          )}
           <button className="nav out" onClick={() => void signOut()}><Icon name="logout" size={22} stroke={1.8} />Đăng xuất</button>
         </nav>
         <Routes>
-          <Route path="/" element={<Applications />} />
-          <Route path="/ho-so/:appId" element={<Applications />} />
-          <Route path="/hoi" element={<Ask />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          {isCredit && (
+            <>
+              <Route path="/" element={<Applications me={me} />} />
+              <Route path="/ho-so/:appId" element={<Applications me={me} />} />
+              <Route path="/hoi" element={<Ask />} />
+            </>
+          )}
+          {isCompliance && <Route path="/nhat-ky" element={<AccessLog />} />}
+          <Route path="*" element={<Navigate to={isCompliance ? "/nhat-ky" : "/"} replace />} />
         </Routes>
       </div>
     </BrowserRouter>
@@ -60,8 +77,8 @@ async function start() {
     );
     return;
   }
-  await api<Me>("/me"); // chưa có vai trò thì dừng ở đây
-  show(<App />);
+  const me = await api<Me>("/me"); // chưa có vai trò thì dừng ở đây
+  show(<App me={me} />);
 }
 
 start().catch((e: ApiError) => {

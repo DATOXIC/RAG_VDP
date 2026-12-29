@@ -1,4 +1,4 @@
-import type { Decision, Step } from "./api";
+import type { AppStatus, Decision, Step } from "./api";
 
 export const vnd = (n: number) => new Intl.NumberFormat("vi-VN").format(n) + " đ";
 export const day = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
@@ -9,6 +9,31 @@ export const time = (iso: string) => {
 
 export const DECISION: Record<Decision, string> = {
   approve: "Duyệt", reject: "Từ chối", escalate: "Chuyển cấp trên", need_info: "Cần bổ sung",
+};
+export const APP_STATUS: Record<AppStatus, string> = {
+  pending_officer: "Chờ chuyên viên",
+  pending_manager: "Chờ trưởng phòng",
+  pending_council: "Chờ Hội đồng tín dụng",
+  approved: "Đã duyệt",
+  rejected: "Đã từ chối",
+  need_info: "Cần bổ sung",
+};
+export const ROLE: Record<string, string> = {
+  officer: "Chuyên viên",
+  manager: "Trưởng phòng",
+  council: "Hội đồng tín dụng",
+  compliance: "Tuân thủ",
+  admin: "Quản trị",
+};
+export const ACTION: Record<string, string> = {
+  view_application: "Xem hồ sơ",
+  create_decision: "Ghi quyết định",
+};
+export const CODES_BY_DECISION: Record<Decision, readonly string[]> = {
+  approve: ["APPROVED"],
+  reject: ["AGE", "OVERDUE", "AMOUNT_RANGE", "TERM_RANGE", "DTI_EXCEEDED"],
+  need_info: ["MISSING_DOCS", "MISSING_DEBT_DECLARATION"],
+  escalate: ["ESCALATE_MANAGER", "ESCALATE_COUNCIL", "ESCALATE_EMPLOYEE"],
 };
 export const REASON: Record<string, string> = {
   APPROVED: "Đạt mọi điều kiện",
