@@ -217,7 +217,9 @@ POST   /api/applications                 tạo hồ sơ nháp
 GET    /api/applications/{id}            chi tiết (có ghi access_log)
 PATCH  /api/applications/{id}            sửa khi nháp hoặc cần bổ sung
 POST   /api/applications/{id}/submit     nộp, tự tạo lượt chạy AI
-POST   /api/applications/{id}/documents  cấp đường dẫn tải thẳng lên S3
+PUT    /api/applications/{id}/documents/{loại}  tải tệp qua API để kiểm nội dung thật, rồi lưu S3
+GET    /api/applications/{id}/documents/{loại}  đường dẫn xem, hết hạn sau 5 phút
+DELETE /api/applications/{id}/documents/{loại}  gỡ tệp; bản cũ vẫn giữ ở S3
 POST   /api/applications/{id}/runs       chạy lại AI, trả 202 và run_id
 GET    /api/runs/{id}                    trạng thái và các bước (web hỏi định kỳ)
 POST   /api/applications/{id}/decisions  quyết định của con người
@@ -345,10 +347,10 @@ Một vai trò chuyên viên, dữ liệu mẫu, đi hết luồng từ web tớ
 - [x] `rules.py` và cảnh báo lệch giữa AI và luật.
 - [x] Ba cấp duyệt, lịch sử quyết định, luồng bổ sung hồ sơ.
 - [x] Tạo và sửa hồ sơ.
-- [ ] Tải chứng từ lên S3. *(Hiện chuyên viên đánh dấu chứng từ đã nhận. Cần thêm bucket và quyền trên AWS.)*
+- [x] Tải chứng từ lên S3. *(Đã lên web. Kho riêng tư, đã thử ghi và mở từ máy chủ thật.)*
 - [x] Nhật ký truy cập và màn hình cho tuân thủ.
 - [x] Bảng việc cần làm theo vai trò.
-- [ ] Đưa lên AWS và thử bằng tài khoản thật của từng vai trò.
+- [ ] Thử trên web bằng tài khoản thật của từng vai trò. *(Mã đã lên web.)*
 
 Khác so với thiết kế ở trên: "đã nộp" và "AI đang xử lý" không phải trạng thái riêng mà suy ra từ lượt chạy AI, nên AI hỏng thì hồ sơ vẫn ở bước chờ chuyên viên. Hồ sơ chưa ai nhận thì mọi chuyên viên đều xem và nhận được. Ngưỡng chính sách nằm ở `data/policies/thresholds.json`, có test đối chiếu với văn bản; chuyển vào bảng `policy_versions` ở M4.
 
@@ -359,7 +361,7 @@ Khác so với thiết kế ở trên: "đã nộp" và "AI đang xử lý" khô
 
 ### M3. Vận hành thật (go-live)
 
-- [ ] CI/CD: test, build image, lên staging, duyệt tay, lên production, quay lui một lệnh.
+- [ ] CI/CD: test, build image, lên production, quay lui một lệnh. *(Đã viết; chưa cấp quyền trên AWS nên chưa chạy. Bỏ staging để tiết kiệm.)*
 - [ ] Log có cấu trúc, bảng theo dõi, cảnh báo.
 - [ ] Tên miền riêng và HTTPS cho cả chặng CloudFront tới EC2.
 - [ ] Test tải với LLM giả; test tấn công prompt; quét lỗ hổng thư viện và image.

@@ -9,4 +9,4 @@ alert_email = "ban@example.com"
 # llm_model = "qwen.qwen3-235b-a22b-2507-v1:0"
 
 # Bật CI/CD deploy từ GitHub Actions (OIDC):
-# github_repo = "DATOXIC/RAG_VDP"
+# github_repo = "DATOXIC@182952827/RAG_VDP@1410315434"

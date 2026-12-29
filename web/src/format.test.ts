@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Step } from "./api";
-import { day, excerpts, figures, initials, percent, sources, time, vnd } from "./format";
+import { fileSize, day, excerpts, figures, initials, percent, sources, time, vnd } from "./format";
 
 const step = (tool: string, result: string): Step => ({ seq: 1, tool, args: {}, result });
 
@@ -37,6 +37,7 @@ test("định dạng", () => {
   expect(day("2025-03-20")).toBe("20/03/2025");
   expect(vnd(180000000)).toBe("180.000.000 đ");
   expect(time("2026-12-24T09:05:00")).toBe("24/12 09:05");
+  expect([fileSize(20), fileSize(820_400), fileSize(1_240_000)]).toEqual(["1 KB", "820 KB", "1,2 MB"]);
   expect(percent(47.09)).toBe("47,09%");
   expect(initials("Nguyễn Minh An")).toBe("MA");
   expect(initials("Đỗ An")).toBe("ĐA");

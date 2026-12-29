@@ -1,12 +1,11 @@
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { api, type ApiError, type Application, type ApplicationData } from "../api";
-import { DOC, REQUIRED } from "../format";
 
 const BLANK = {
   applicant_name: "", age: "", amount: "", term_months: "", income_type: "salary" as ApplicationData["income_type"],
   monthly_income: "", supplementary_income: "0", existing_debt_monthly: "", undeclared: false, is_employee: false,
-  overdue_30d_12m: false, docs_submitted: [] as string[], note: "",
+  overdue_30d_12m: false, note: "",
 };
 type Draft = typeof BLANK;
 type NumberField = "age" | "amount" | "term_months" | "monthly_income" | "supplementary_income" | "existing_debt_monthly";
@@ -20,7 +19,7 @@ const toData = (d: Draft): ApplicationData => ({
   applicant_name: d.applicant_name, age: Number(d.age), amount: Number(d.amount), term_months: Number(d.term_months),
   income_type: d.income_type, monthly_income: Number(d.monthly_income), supplementary_income: Number(d.supplementary_income || 0),
   existing_debt_monthly: d.undeclared ? null : Number(d.existing_debt_monthly), is_employee: d.is_employee,
-  overdue_30d_12m: d.overdue_30d_12m, docs_submitted: d.docs_submitted.filter((x) => REQUIRED[d.income_type].includes(x)), note: d.note,
+  overdue_30d_12m: d.overdue_30d_12m, note: d.note,
 });
 const grouped = (digits: string) => (digits ? new Intl.NumberFormat("vi-VN").format(Number(digits)) : "");
 
@@ -67,7 +66,7 @@ export function ApplicationForm({ app, onSaved, onCancel }: { app?: Application;
   return (
     <form className="form" onSubmit={save}>
       <h1>{app ? `Sửa hồ sơ ${app.app_id}` : "Tạo hồ sơ vay"}</h1>
-      <p className="soft">Chỉ nhập dữ liệu giả lập, không dùng thông tin của khách thật.</p>
+      <p className="soft">Chỉ nhập dữ liệu giả lập, không dùng thông tin của khách thật.{!app && " Lưu nháp xong, bạn tải chứng từ lên ở trang hồ sơ."}</p>
       <div className="sheet">
         <fieldset>
           <legend>Người vay</legend>
@@ -92,16 +91,6 @@ export function ApplicationForm({ app, onSaved, onCancel }: { app?: Application;
           <Field label="Thu nhập phụ" unit="đ">{number("supplementary_income", true, 16)}</Field>
           <Field label="Đang trả nợ" unit="đ">{number("existing_debt_monthly", true, 16)}</Field>
           <label className="check"><input type="checkbox" checked={d.undeclared} onChange={(e) => set({ undeclared: e.target.checked })} />Khách chưa khai báo nợ (khác với không có nợ)</label>
-        </fieldset>
-        <fieldset>
-          <legend>Chứng từ đã nhận</legend>
-          {REQUIRED[d.income_type].map((code) => (
-            <label key={code} className="check">
-              <input type="checkbox" checked={d.docs_submitted.includes(code)}
-                onChange={(e) => set({ docs_submitted: e.target.checked ? [...d.docs_submitted, code] : d.docs_submitted.filter((x) => x !== code) })} />
-              {DOC[code]}
-            </label>
-          ))}
         </fieldset>
         <fieldset>
           <legend>Ghi chú</legend>

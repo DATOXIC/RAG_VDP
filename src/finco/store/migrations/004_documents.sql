@@ -1,20 +1,18 @@
--- M2: lưu metadata file chứng từ thật trên Amazon S3 (bucket riêng tư, truy cập qua Presigned URL).
+-- M2: tệp chứng từ. Nội dung nằm ở S3, bảng này giữ ai tải gì, lúc nào. Thay hoặc gỡ tệp thì dòng cũ vẫn còn.
+CREATE TABLE documents (
+    id           UUID PRIMARY KEY,
+    app_id       TEXT NOT NULL REFERENCES applications,
+    code         TEXT NOT NULL,                  -- mã chứng từ của CP-02: CCCD, HDLD...
+    s3_key       TEXT NOT NULL UNIQUE,
+    content_type TEXT NOT NULL,                  -- nhận ra từ nội dung tệp, không theo lời trình duyệt
+    size         INTEGER NOT NULL,
+    sha256       TEXT NOT NULL,
+    uploaded_by  TEXT NOT NULL REFERENCES users,
+    uploaded_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    removed_at   TIMESTAMPTZ                     -- đã bị thay hoặc gỡ; NULL = đang dùng
+);
+CREATE UNIQUE INDEX documents_one_current ON documents (app_id, code) WHERE removed_at IS NULL;
 
 ALTER TABLE access_log DROP CONSTRAINT access_log_action_check;
 ALTER TABLE access_log ADD CONSTRAINT access_log_action_check CHECK (action IN
-    ('view', 'denied', 'create', 'edit', 'submit', 'assign', 'run', 'question', 'decide',
-     'upload_doc', 'view_doc', 'delete_doc'));
-
-CREATE TABLE documents (
-    id           UUID PRIMARY KEY,
-    app_id       TEXT NOT NULL REFERENCES applications ON DELETE CASCADE,
-    doc_type     TEXT NOT NULL CHECK (doc_type IN ('CCCD', 'HDLD', 'SK_LUONG_3T', 'DKKD', 'SK_TK_6T')),
-    filename     TEXT NOT NULL,
-    content_type TEXT NOT NULL,
-    size_bytes   BIGINT NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 10485760),
-    sha256       TEXT NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
-    s3_key       TEXT NOT NULL UNIQUE,
-    uploaded_by  TEXT NOT NULL REFERENCES users,
-    uploaded_at  TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX documents_by_app ON documents (app_id, uploaded_at DESC);
+    ('view', 'denied', 'create', 'edit', 'submit', 'assign', 'run', 'question', 'decide', 'doc_add', 'doc_view', 'doc_remove'));

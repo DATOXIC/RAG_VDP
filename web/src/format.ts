@@ -1,8 +1,6 @@
 import type { Figures, HumanDecision, Role, Status, Step, View } from "./api";
 
 export const vnd = (n: number) => new Intl.NumberFormat("vi-VN").format(n) + " đ";
-export const fileSize = (bytes: number) =>
-  bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(0)} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 export const day = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
 export const time = (iso: string) => {
   const d = new Date(iso), two = (n: number) => String(n).padStart(2, "0");
@@ -31,7 +29,7 @@ export const VIEWS: Partial<Record<Role, View[]>> = {
 export const ACTION: Record<string, string> = {
   view: "Xem hồ sơ", denied: "Bị từ chối xem", create: "Tạo hồ sơ", edit: "Sửa hồ sơ", submit: "Nộp hồ sơ",
   assign: "Phân công", run: "Chạy AI", question: "Hỏi AI về hồ sơ", decide: "Ra quyết định",
-  upload_doc: "Tải chứng từ", view_doc: "Xem chứng từ", delete_doc: "Xóa chứng từ",
+  doc_add: "Tải chứng từ", doc_view: "Mở chứng từ", doc_remove: "Gỡ chứng từ",
 };
 export const FIELD: Record<string, string> = {
   applicant_name: "họ tên", age: "tuổi", amount: "số tiền vay", term_months: "kỳ hạn", income_type: "nguồn thu nhập",
@@ -94,6 +92,10 @@ export function figures(steps: Step[]): Figures | null {
   };
   return Object.values(f).every(Number.isFinite) ? f : null;
 }
+
+/** Dung lượng tệp: "820 KB", "1,2 MB". */
+export const fileSize = (bytes: number) =>
+  bytes < 1_000_000 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 }).format(bytes / 1_000_000)} MB`;
 
 export const percent = (n: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(n) + "%";
 /** Hai chữ cái đầu của phần tên đệm và tên: "Nguyễn Minh An" thành "MA". */

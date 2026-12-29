@@ -26,22 +26,19 @@ export type Run = RunSummary & {
 export type ApplicationData = {
   applicant_name: string; age: number; amount: number; term_months: number;
   income_type: "salary" | "self_employed"; monthly_income: number; supplementary_income: number;
-  existing_debt_monthly: number | null; is_employee: boolean; overdue_30d_12m: boolean; docs_submitted: string[]; note: string;
+  existing_debt_monthly: number | null; is_employee: boolean; overdue_30d_12m: boolean; note: string;
 };
+/** Tệp đang dùng của một chứng từ. */
+export type DocumentFile = { id: string; code: string; content_type: string; size: number; uploaded_at: string; uploaded_by: string };
 export type Figures = { payment: number; income: number; debt: number; total: number; ratio: number };
 export type DecisionRecord = {
   id: number; decided_by_name: string; level: Level; decision: HumanDecision; to_status: Status; reason: string;
   differs: boolean; ai_decision: Decision | null; created_at: string;
 };
 export type Level = "officer" | "manager" | "council";
-export type DocFile = {
-  id: string; doc_type: string; filename: string; content_type: string; size_bytes: number;
-  sha256: string; uploaded_by_name: string; uploaded_at: string;
-};
 export type Application = ApplicationData & {
   app_id: string; product: string; submitted_date: string; status: Status; version: number; submitted_at: string;
-  assignee: string | null; mine: boolean; runs: RunSummary[]; decisions: DecisionRecord[];
-  documents?: DocFile[];
+  docs_submitted: string[]; documents: DocumentFile[]; assignee: string | null; mine: boolean; runs: RunSummary[]; decisions: DecisionRecord[];
   /** Kết quả tính bằng mã theo chính sách; null khi không có chính sách hiệu lực vào ngày nộp. */
   rule: { decision: Decision; reason_codes: string[]; summary: string; cited_docs: string[]; level: Level | null;
     max_dti_percent: number; missing_docs: string[]; figures: Figures | null } | null;
@@ -53,14 +50,14 @@ export type Application = ApplicationData & {
 export type View = "all" | "mine" | "with_officer" | "unassigned" | "need_info" | "draft" | "manager_review" | "council_review" | "done";
 export type LogEntry = {
   id: number; at: string; actor: string; actor_role: Role; action: string; app_id: string;
-  detail: { to?: string; decision?: HumanDecision; differs?: boolean; first?: boolean; fields?: string[] };
+  detail: { to?: string; code?: string; decision?: HumanDecision; differs?: boolean; first?: boolean; fields?: string[] };
 };
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
-export async function api<T>(path: string, init: { method?: string; body?: unknown; key?: string } = {}): Promise<T> {
+export async function api<T>(path: string, init: { method?: string; body?: unknown; file?: Blob; key?: string } = {}): Promise<T> {
   const token = await getToken();
   let res: Response;
   try {
@@ -71,7 +68,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
         ...(init.body ? { "Content-Type": "application/json" } : {}),
         ...(init.key ? { "Idempotency-Key": init.key } : {}),
       },
-      body: init.body ? JSON.stringify(init.body) : undefined,
+      body: init.file ?? (init.body ? JSON.stringify(init.body) : undefined),
     });
   } catch {
     throw new ApiError(0, "Mất kết nối tới máy chủ. Kiểm tra mạng rồi thử lại.");

@@ -62,9 +62,10 @@ data "aws_iam_policy_document" "app" {
     actions   = ["s3:GetObject"]
     resources = ["${aws_s3_bucket.ops.arn}/deploy/*"]
   }
+  # Không có quyền xóa: tệp đã thay hoặc gỡ vẫn được giữ để đối chiếu.
   statement {
-    actions   = ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]
-    resources = ["${aws_s3_bucket.docs.arn}/*"]
+    actions   = ["s3:PutObject", "s3:GetObject"]
+    resources = ["${aws_s3_bucket.docs.arn}/applications/*"]
   }
 }
 
@@ -117,8 +118,7 @@ resource "aws_ssm_parameter" "app_env" {
   value = join("\n", [for k, v in {
     LOG_GROUP            = aws_cloudwatch_log_group.app.name
     SQS_QUEUE_URL        = aws_sqs_queue.runs.url
-    DOCS_BUCKET          = aws_s3_bucket.docs.bucket
-    DOCS_REGION          = var.region
+    FINCO_DOCS_BUCKET    = aws_s3_bucket.docs.bucket
     ORIGIN_SECRET        = random_password.origin.result
     COGNITO_REGION       = var.region
     COGNITO_USER_POOL_ID = aws_cognito_user_pool.main.id

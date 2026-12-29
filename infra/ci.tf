@@ -13,7 +13,7 @@ resource "aws_ssm_parameter" "deploy_config" {
   })
 }
 
-# Quyền OIDC cho GitHub Actions: chỉ tạo khi đặt github_repo (vd: "DATOXIC/RAG_VDP") trong terraform.tfvars.
+# Quyền OIDC cho GitHub Actions: chỉ tạo khi đặt github_repo trong terraform.tfvars.
 resource "aws_iam_openid_connect_provider" "github" {
   count          = var.github_repo != "" ? 1 : 0
   url            = "https://token.actions.githubusercontent.com"
@@ -78,6 +78,10 @@ data "aws_iam_policy_document" "github_deploy" {
   }
   statement {
     actions   = ["ssm:GetCommandInvocation"]
+    resources = ["*"]
+  }
+  statement {
+    actions   = ["ec2:DescribeInstances"] # AWS không cho giới hạn quyền này theo từng máy
     resources = ["*"]
   }
   statement {

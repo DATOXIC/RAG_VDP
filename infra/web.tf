@@ -68,7 +68,7 @@ resource "aws_cloudfront_response_headers_policy" "security" {
       content_security_policy = join("; ", [
         "default-src 'self'", "font-src 'self' data:", "img-src 'self' data:", "object-src 'none'", "base-uri 'none'",
         "frame-ancestors 'none'", "form-action 'self'",
-        "connect-src 'self' https://cognito-idp.${var.region}.amazonaws.com ${local.login_domain} https://${aws_s3_bucket.docs.bucket_regional_domain_name}",
+        "connect-src 'self' https://cognito-idp.${var.region}.amazonaws.com ${local.login_domain}",
       ])
     }
   }
