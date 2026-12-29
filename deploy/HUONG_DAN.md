@@ -38,7 +38,7 @@ Mở terminal mới, rồi đăng nhập AWS qua trình duyệt. Cách này khô
 aws login --profile finco-login
 ```
 
-Trong trình duyệt, chọn đúng project. Khi được hỏi vùng, nhập `ap-south-1`. Sau đó thêm đoạn dưới vào file `~\.aws\config` để Terraform và script dùng chung phiên đăng nhập này:
+Trong trình duyệt, chọn đúng project. Khi được hỏi vùng, nhập `ap-south-1`. Phiên quá khoảng 12 giờ thì lệnh `deploy` bị máy chủ từ chối (`AccessDenied`) dù các lệnh khác vẫn chạy; đăng nhập lại là hết. Sau đó thêm đoạn dưới vào file `~\.aws\config` để Terraform và script dùng chung phiên đăng nhập này:
 
 ```ini
 [profile finco]
@@ -192,6 +192,40 @@ Xóa toàn bộ, **kể cả dữ liệu, không khôi phục được**:
 ```powershell
 terraform -chdir=infra destroy
 ```
+
+## 8. Tự động triển khai bằng GitHub Actions
+
+Mỗi lần có commit mới trên `main`, workflow **CI** chạy toàn bộ kiểm tra. CI đạt thì workflow **Deploy AWS** tự đóng gói image, cập nhật máy chủ, cập nhật database và giao diện, rồi thử `/api/ready` trên web thật. CI lỗi thì không triển khai.
+
+GitHub không giữ khóa AWS nào: mỗi lần chạy, nó mượn một quyền tạm chỉ dùng được từ nhánh `main` của đúng repo này.
+
+Bật một lần. Thêm vào `infra/terraform.tfvars` (hai con số là mã của tài khoản và của repo, xem tại `https://api.github.com/repos/<owner>/<repo>`):
+
+```hcl
+github_repo = "DATOXIC@182952827/RAG_VDP@1410315434"
+```
+
+```powershell
+terraform -chdir=infra apply
+```
+
+```powershell
+terraform -chdir=infra output -raw github_deploy_role_arn
+```
+
+Chủ repo vào GitHub, **Settings → Secrets and variables → Actions → Variables → New repository variable**, tên `AWS_DEPLOY_ROLE_ARN`, giá trị là dòng vừa in ra.
+
+| Việc | Cách làm |
+|---|---|
+| Triển khai | Gộp code vào `main` |
+| Triển khai lại | Actions → Deploy AWS → Run workflow |
+| Quay về bản cũ | Như trên, điền mã commit cũ vào ô `tag`. Database không quay lui theo |
+
+Những điều cần nhớ:
+
+- AWS đang tắt thì Deploy báo lỗi ngay và không đổi gì. Bật lại rồi bấm Run workflow.
+- Deploy **không** chạy Terraform. Commit có sửa `infra/` thì chạy `terraform apply` trước khi gộp vào `main`.
+- File trong `migrations/` đã chạy trên web thì không sửa nữa. Muốn đổi bảng thì thêm file có số mới, vì file trùng tên sẽ bị bỏ qua.
 
 ## Chạy thử ở máy cá nhân
 

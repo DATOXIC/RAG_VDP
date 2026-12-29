@@ -59,3 +59,19 @@ variable "llm_region" {
   type        = string
   default     = "ap-south-1"
 }
+
+variable "github_repo" {
+  description = "Repo GitHub được phép deploy, dạng owner@owner_id/repo@repo_id. Repo tạo sau 15/07/2026 gửi danh tính kèm mã số nên thiếu mã là bị AWS từ chối. Để trống nếu chưa bật CD."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.github_repo == "" || can(regex("^[^/@:*]+@[0-9]+/[^/@:*]+@[0-9]+$", var.github_repo))
+    error_message = "github_repo phải có dạng owner@owner_id/repo@repo_id. Xem mã số tại https://api.github.com/repos/<owner>/<repo>."
+  }
+}
+
+variable "github_branch" {
+  description = "Nhánh GitHub được phép mượn quyền deploy lên AWS."
+  type        = string
+  default     = "main"
+}

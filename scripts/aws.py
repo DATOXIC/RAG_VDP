@@ -1,11 +1,11 @@
 """Triển khai và vận hành trên AWS. Chạy sau `terraform apply` trong thư mục infra/.
 
     python scripts/aws.py deploy                     # build image và web từ commit hiện tại, đưa lên máy chủ
-    python scripts/aws.py deploy --tag <commit>      # quay lui về image đã build (web build lại từ mã đang mở)
+    python scripts/aws.py deploy --tag <commit>      # quay lui: image, web và script máy chủ đều lấy từ commit đó
     python scripts/aws.py add-user <email>           # tạo tài khoản chuyên viên, Cognito gửi mật khẩu tạm qua email
     python scripts/aws.py stop | start | status      # tắt/bật EC2 và RDS để tiết kiệm
 
-Dùng thông tin đăng nhập AWS của máy (AWS_PROFILE).
+Dùng thông tin đăng nhập AWS của máy (AWS_PROFILE). GitHub Actions đặt FINCO_DEPLOY_PARAM để không cần terraform.tfstate.
 """
 
 from __future__ import annotations
@@ -13,11 +13,14 @@ from __future__ import annotations
 import argparse
 import json
 import mimetypes
+import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
+import urllib.request
 from pathlib import Path
 
 import boto3
@@ -26,6 +29,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def outputs() -> dict[str, str]:
+    if param := os.getenv("FINCO_DEPLOY_PARAM"):
+        region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION") or "ap-south-1"
+        raw = boto3.client("ssm", region).get_parameter(Name=param)["Parameter"]["Value"]
+        return json.loads(raw)
     raw = subprocess.run(["terraform", f"-chdir={ROOT / 'infra'}", "output", "-json"], check=True, capture_output=True, text=True).stdout
     values = {k: v["value"] for k, v in json.loads(raw).items()}
     if not values:
@@ -67,10 +74,16 @@ def image_exists(out: dict, tag: str) -> bool:
         return False
 
 
-def deploy_server(out: dict, tag: str) -> None:
+def require_running(out: dict) -> None:
+    vm = boto3.client("ec2", out["region"]).describe_instances(InstanceIds=[out["instance_id"]])["Reservations"][0]["Instances"][0]
+    if vm["State"]["Name"] != "running":
+        raise SystemExit("AWS đang tắt nên chưa triển khai. Chạy `python scripts/aws.py start`, đợi vài phút rồi triển khai lại.")
+
+
+def deploy_server(out: dict, tag: str, source: Path) -> None:
     s3, ssm = boto3.client("s3", out["region"]), boto3.client("ssm", out["region"])
     for name in ("compose.yml", "deploy.sh"):
-        body = (ROOT / "deploy" / name).read_bytes().replace(b"\r\n", b"\n")
+        body = (source / "deploy" / name).read_bytes().replace(b"\r\n", b"\n")
         s3.put_object(Bucket=out["ops_bucket"], Key=f"deploy/{name}", Body=body)
     commands = ["set -e", "cloud-init status --wait >/dev/null || true", "export PATH=$PATH:/snap/bin", "cd /opt/finco",
                 *(f"aws s3 cp --only-show-errors s3://{out['ops_bucket']}/deploy/{n} {n}" for n in ("compose.yml", "deploy.sh")),
@@ -84,15 +97,17 @@ def deploy_server(out: dict, tag: str) -> None:
         if r["Status"] not in ("Pending", "InProgress", "Delayed"):
             break
     print(r["StandardOutputContent"][-2000:])
+    if r["StatusDetails"] == "AccessDenied":  # SSM từ chối phiên `aws login` đã quá 12 giờ dù các lệnh AWS khác vẫn chạy
+        raise SystemExit("Máy chủ từ chối lệnh vì phiên đăng nhập AWS đã quá 12 giờ. Chạy lại `aws login --profile finco-login`.")
     if r["Status"] != "Success":
         raise SystemExit(f"Máy chủ báo lỗi ({r['Status']}):\n{r['StandardErrorContent'][-4000:]}")
 
 
-def deploy_web(out: dict) -> None:
+def deploy_web(out: dict, source: Path) -> None:
     npm = shutil.which("npm") or "npm"
     for args in (["ci", "--no-audit", "--no-fund"], ["run", "build"]):
-        subprocess.run([npm, *args], cwd=ROOT / "web", check=True)
-    s3, dist = boto3.client("s3", out["region"]), ROOT / "web" / "dist"
+        subprocess.run([npm, *args], cwd=source / "web", check=True)
+    s3, dist = boto3.client("s3", out["region"]), source / "web" / "dist"
     files = [p for p in dist.rglob("*") if p.is_file()]
     for path in sorted(files, key=lambda p: p.name == "index.html"):  # index.html sau cùng: không trỏ tới file chưa có
         key = path.relative_to(dist).as_posix()
@@ -104,16 +119,32 @@ def deploy_web(out: dict) -> None:
         InvalidationBatch={"Paths": {"Quantity": 1, "Items": ["/*"]}, "CallerReference": str(time.time())})
 
 
+def wait_ready(url: str) -> None:
+    for _ in range(12):
+        try:
+            with urllib.request.urlopen(f"{url}/api/ready", timeout=10):
+                return
+        except OSError:
+            time.sleep(5)
+    raise SystemExit(f"Đã triển khai nhưng {url}/api/ready không trả lời. Kiểm tra log, hoặc quay lui bằng deploy --tag <commit trước>.")
+
+
 def cmd_deploy(out: dict, tag: str | None) -> None:
     if tag is None and git("status", "--porcelain"):
         raise SystemExit("Còn thay đổi chưa commit. Commit trước để bản triển khai truy lại được.")
     tag = git("rev-parse", "--short=12", tag or "HEAD")
+    require_running(out)
     if image_exists(out, tag):
         print(f"Image {tag} đã có, bỏ qua bước build.")
     else:
         build_images(out, tag)
-    deploy_server(out, tag)
-    deploy_web(out)
+    with tempfile.TemporaryDirectory() as tmp:  # lấy từ đúng commit, để quay lui không trộn hai phiên bản
+        git("archive", "--format=tar", "-o", f"{tmp}/src.tar", tag, "deploy", "web")
+        with tarfile.open(f"{tmp}/src.tar") as tar:
+            tar.extractall(tmp, filter="data")
+        deploy_server(out, tag, Path(tmp))
+        deploy_web(out, Path(tmp))
+    wait_ready(out["url"])
     print(f"\nXong: {out['url']}")
 
 

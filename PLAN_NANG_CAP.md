@@ -347,10 +347,10 @@ Một vai trò chuyên viên, dữ liệu mẫu, đi hết luồng từ web tớ
 - [x] `rules.py` và cảnh báo lệch giữa AI và luật.
 - [x] Ba cấp duyệt, lịch sử quyết định, luồng bổ sung hồ sơ.
 - [x] Tạo và sửa hồ sơ.
-- [ ] Tải chứng từ lên S3. *(Đã viết và thử ở máy với S3 giả. Còn tạo bucket trên AWS và triển khai.)*
+- [x] Tải chứng từ lên S3. *(Đã lên web. Kho riêng tư, đã thử ghi và mở từ máy chủ thật.)*
 - [x] Nhật ký truy cập và màn hình cho tuân thủ.
 - [x] Bảng việc cần làm theo vai trò.
-- [ ] Đưa lên AWS và thử bằng tài khoản thật của từng vai trò.
+- [ ] Thử trên web bằng tài khoản thật của từng vai trò. *(Mã đã lên web.)*
 
 Khác so với thiết kế ở trên: "đã nộp" và "AI đang xử lý" không phải trạng thái riêng mà suy ra từ lượt chạy AI, nên AI hỏng thì hồ sơ vẫn ở bước chờ chuyên viên. Hồ sơ chưa ai nhận thì mọi chuyên viên đều xem và nhận được. Ngưỡng chính sách nằm ở `data/policies/thresholds.json`, có test đối chiếu với văn bản; chuyển vào bảng `policy_versions` ở M4.
 
@@ -361,7 +361,7 @@ Khác so với thiết kế ở trên: "đã nộp" và "AI đang xử lý" khô
 
 ### M3. Vận hành thật (go-live)
 
-- [ ] CI/CD: test, build image, lên staging, duyệt tay, lên production, quay lui một lệnh.
+- [ ] CI/CD: test, build image, lên production, quay lui một lệnh. *(Đã viết; chưa cấp quyền trên AWS nên chưa chạy. Bỏ staging để tiết kiệm.)*
 - [ ] Log có cấu trúc, bảng theo dõi, cảnh báo.
 - [ ] Tên miền riêng và HTTPS cho cả chặng CloudFront tới EC2.
 - [ ] Test tải với LLM giả; test tấn công prompt; quét lỗ hổng thư viện và image.

@@ -1,0 +1,69 @@
+name: Deploy AWS
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Commit cần quay lui (để trống = deploy HEAD của nhánh main)"
+        required: false
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Triển khai lên AWS
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    steps:
+      - name: Kiểm tra đã cấu hình AWS_DEPLOY_ROLE_ARN chưa
+        if: ${{ vars.AWS_DEPLOY_ROLE_ARN == '' }}
+        run: |
+          echo "Chưa cấu hình Repository Variable AWS_DEPLOY_ROLE_ARN (lấy từ terraform output github_deploy_role_arn)." >&2
+          exit 1
+
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-south-1' }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - run: pip install boto3==1.45.7
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build image, cập nhật EC2 + migrate DB, và cập nhật web S3/CloudFront
+        env:
+          FINCO_DEPLOY_PARAM: ${{ vars.FINCO_DEPLOY_PARAM || '/finco/prod/DEPLOY_CONFIG' }}
+          DEPLOY_TAG: ${{ inputs.tag }}
+        run: |
+          if [ -n "$DEPLOY_TAG" ]; then
+            python scripts/aws.py deploy --tag "$DEPLOY_TAG"
+          else
+            python scripts/aws.py deploy
+          fi
