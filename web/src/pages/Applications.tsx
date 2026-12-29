@@ -28,9 +28,11 @@ export function Applications({ role, creating }: { role: Role; creating?: boolea
   return (
     <div className={appId || creating ? "bench has-file" : "bench"}>
       <aside className="queue" aria-label="Danh sách hồ sơ">
-        <div className="queue-head"><h2>Hồ sơ vay</h2>{list.data && <span className="soft">{list.data.total} hồ sơ</span>}</div>
+        <div className="queue-head">
+          <div><h2>Hồ sơ vay</h2>{list.data && <span className="soft">{list.data.total} hồ sơ</span>}</div>
+          {role === "officer" && <Link className="chip create-btn" to="/ho-so/moi"><Icon name="plus" size={14} stroke={2.4} />Tạo mới</Link>}
+        </div>
         <div className="queue-tools">
-          {role === "officer" && <Link className="btn" to="/ho-so/moi"><Icon name="plus" stroke={2.4} />Tạo hồ sơ</Link>}
           <select aria-label="Lọc theo trạng thái" value={view} onChange={(e) => setParams({ view: e.target.value }, { replace: true })}>
             {views.map((v) => <option key={v} value={v}>{VIEW[v]}</option>)}
           </select>
@@ -191,7 +193,12 @@ function File({ appId, view, onChange }: { appId: string; view: string; onChange
         {error && <p className="warn" role="alert">{error}</p>}
         <Check app={app} />
         {can.decide.length > 0 && <DecisionForm key={app.version} app={app} onDone={reload} />}
-        {can.blocked && <p className="box">{can.blocked}</p>}
+        {can.blocked && (
+          <div className="box blocked-box">
+            <p>{can.blocked}</p>
+            {can.claim && <button className="btn" onClick={() => assign()} disabled={off}>Nhận hồ sơ</button>}
+          </div>
+        )}
         {runError && !offline && <p className="warn" role="alert">{runError.message}</p>}
         {app.runs.length === 2 && (
           <div className="runs" role="group" aria-label="Chọn lượt chạy">

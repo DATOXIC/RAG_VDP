@@ -13,10 +13,18 @@ export type ApplicationRow = {
   submitted_date: string; status: Status; assignee: string | null; run_id: string | null; run_status: RunStatus | null; decision: Decision | null;
 };
 export type RunSummary = {
-  id: string; kind: "underwrite" | "question"; app_id: string | null; question: string | null; status: RunStatus;
+  id: string; kind: "underwrite" | "question"; app_id: string | null; question: string | null; thread_id?: string | null; status: RunStatus;
   attempt: number; answer: string | null; error_code: string | null; created_at: string; started_at: string | null;
   finished_at: string | null;
 };
+export type ChatThread = {
+  thread_id: string; title: string; last_at: string; turns: number; active: boolean;
+};
+export type PolicySummary = {
+  doc_id: string; version: string; title: string; effective_date: string; expiry_date: string | null;
+  owner: string; status: string; supersedes: string | null;
+};
+export type PolicyDetail = PolicySummary & { body: string };
 export type Step = { seq: number; tool: string; args: Record<string, unknown>; result: string };
 export type Run = RunSummary & {
   steps: Step[];

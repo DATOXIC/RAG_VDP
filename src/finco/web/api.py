@@ -14,12 +14,17 @@ import re
 import time
 import uuid
 from contextlib import asynccontextmanager
+from functools import lru_cache
+from pathlib import Path as FsPath
 from typing import Annotated, Any, Literal, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+
+from finco.rag.loader import load_all_policies
+from finco.types import Document
 
 from finco.web import auth as auth_mod
 from finco.web import documents as documents_mod
@@ -37,6 +42,7 @@ _SEEN_TTL = 300  # giây giữa hai lần cập nhật last_seen_at của cùng 
 class QuestionIn(BaseModel):
     question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1000)]
     app_id: Annotated[Optional[str], Field(pattern=r"^APP-\d+$")] = None
+    thread_id: Optional[uuid.UUID] = None
 
 
 def _no_nul(text: str) -> str:
@@ -85,7 +91,36 @@ class DecisionIn(VersionIn):
 
 APP_ID = r"^(?i:APP)-\d{1,9}$"
 AppId = Annotated[str, Path(pattern=APP_ID)]
+PolicyId = Annotated[str, Path(pattern=r"^(?i:CP)-\d{1,4}$")]
+PolicyVer = Annotated[str, Path(pattern=r"^(?i:v)\d{1,3}$")]
 View = Literal[tuple(VIEWS)]
+
+_POLICIES_DIR = FsPath(__file__).resolve().parents[3] / "data" / "policies"
+
+
+@lru_cache(maxsize=1)
+def _load_policies() -> tuple[Document, ...]:
+    docs = load_all_policies(_POLICIES_DIR)
+    # Sắp xếp theo mã CP tăng dần, phiên bản mới hơn đứng trước (v2 trước v1).
+    def _sort_key(d: Document) -> tuple[int, str, int]:
+        num = int(d.doc_id.split("-")[1]) if "-" in d.doc_id and d.doc_id.split("-")[1].isdigit() else 999
+        ver = int(d.version.lstrip("vV")) if d.version.lstrip("vV").isdigit() else 0
+        return (num, d.doc_id, -ver)
+
+    return tuple(sorted(docs, key=_sort_key))
+
+
+def _policy_summary(d: Document) -> dict[str, Any]:
+    return {
+        "doc_id": d.doc_id,
+        "version": d.version,
+        "title": d.title,
+        "effective_date": d.effective_date,
+        "expiry_date": d.expiry_date,
+        "owner": d.owner,
+        "status": d.status or "active",
+        "supersedes": d.supersedes,
+    }
 
 
 def create_app(repo: Optional[Repo] = None, queue: Any = None, auth: Any = None, documents: Any = None) -> FastAPI:
@@ -160,10 +195,11 @@ def create_app(repo: Optional[Repo] = None, queue: Any = None, auth: Any = None,
     Asker = only("officer", "manager", "council", "compliance")
     IdemKey = Annotated[Optional[str], Header(alias="Idempotency-Key", max_length=100)]
 
-    def start_run(user: User, kind: str, app_id: Optional[str], question: Optional[str], key: Optional[str]) -> dict:
+    def start_run(user: User, kind: str, app_id: Optional[str], question: Optional[str], key: Optional[str],
+                  thread_id: Optional[uuid.UUID] = None) -> dict:
         try:
             run, created = repo.create_run(user=user.sub, kind=kind, app_id=app_id, question=question, idempotency_key=key,
-                                           runs_per_hour=runs_per_hour, daily_token_cap=daily_token_cap)
+                                           runs_per_hour=runs_per_hour, daily_token_cap=daily_token_cap, thread_id=thread_id)
         except LimitExceeded as e:
             raise HTTPException(429, str(e)) from e
         if created:
@@ -173,7 +209,10 @@ def create_app(repo: Optional[Repo] = None, queue: Any = None, auth: Any = None,
                 log.exception("Không gửi được tin nhắn cho lượt chạy %s", run["id"])
             if app_id:
                 repo.log(user, "run" if kind == "underwrite" else "question", app_id)
-        return {"run_id": run["id"], "status": run["status"], "created": created}
+        out: dict[str, Any] = {"run_id": run["id"], "status": run["status"], "created": created}
+        if run.get("thread_id") is not None:
+            out["thread_id"] = run["thread_id"]
+        return out
 
     # ---------------------------------------------------------------- công khai
     @app.get("/api/health")
@@ -200,12 +239,12 @@ def create_app(repo: Optional[Repo] = None, queue: Any = None, auth: Any = None,
 
     @app.get("/api/board")
     def board(user: Reviewer):
-        """Việc cần làm theo vai trò: vài hồ sơ đầu và tổng số của mỗi nhóm."""
+        """Việc cần làm theo vai trò kèm thống kê tổng quan."""
         groups = []
         for view in BOARD[user.role]:
-            items, total = repo.list_applications(user, view=view, limit=5)
+            items, total = repo.list_applications(user, view=view, limit=6)
             groups.append({"view": view, "items": items, "total": total})
-        return {"groups": groups}
+        return {"groups": groups, "stats": repo.board_stats(user)}
 
     @app.get("/api/applications")
     def applications(user: Reviewer, q: Annotated[str, Query(max_length=100)] = "", view: View = "all",
@@ -304,11 +343,22 @@ def create_app(repo: Optional[Repo] = None, queue: Any = None, auth: Any = None,
         app_id = body.app_id or next(iter(mentioned), None)
         if app_id:
             repo.check_visible(user, app_id)
-        return start_run(user, "question", app_id, body.question, key)
+        return start_run(user, "question", app_id, body.question, key, thread_id=body.thread_id)
 
     @app.get("/api/questions")
     def my_questions(user: Asker):
         return {"items": repo.list_runs(user=user.sub, kind="question")}
+
+    @app.get("/api/chat/threads")
+    def chat_threads(user: Asker):
+        return {"items": repo.list_threads(user.sub)}
+
+    @app.get("/api/chat/threads/{thread_id}")
+    def chat_thread(thread_id: uuid.UUID, user: Asker):
+        messages = repo.get_thread(user.sub, thread_id)
+        if not messages:
+            raise HTTPException(404, "Không tìm thấy cuộc trò chuyện.")
+        return {"thread_id": thread_id, "messages": messages}
 
     @app.get("/api/runs/{run_id}")
     def run_detail(run_id: uuid.UUID, user: Asker):
@@ -332,5 +382,27 @@ def create_app(repo: Optional[Repo] = None, queue: Any = None, auth: Any = None,
                    action: Annotated[Optional[str], Query(max_length=20)] = None,
                    before: Annotated[Optional[int], Query(ge=1)] = None, limit: Annotated[int, Query(ge=1, le=200)] = 50):
         return {"items": repo.access_log(app_id=app_id and app_id.upper(), action=action or None, before=before, limit=limit)}
+
+    @app.get("/api/policies")
+    def policies(_: CurrentUser, q: Annotated[str, Query(max_length=100)] = "",
+                 status: Literal["all", "active", "superseded"] = "all"):
+        needle = q.strip().lower()
+        items = []
+        for doc in _load_policies():
+            doc_status = doc.status or "active"
+            if status != "all" and doc_status != status:
+                continue
+            if needle and needle not in f"{doc.doc_id} {doc.version} {doc.title} {doc.owner} {doc.body}".lower():
+                continue
+            items.append(_policy_summary(doc))
+        return {"items": items, "total": len(items)}
+
+    @app.get("/api/policies/{doc_id}/{version}")
+    def policy_detail(doc_id: PolicyId, version: PolicyVer, _: CurrentUser):
+        want_id, want_ver = doc_id.upper(), version.lower()
+        for doc in _load_policies():
+            if doc.doc_id.upper() == want_id and doc.version.lower() == want_ver:
+                return {**_policy_summary(doc), "body": doc.body}
+        raise HTTPException(404, f"Không tìm thấy chính sách {want_id} {want_ver}.")
 
     return app

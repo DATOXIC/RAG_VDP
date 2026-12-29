@@ -263,11 +263,13 @@ class Agent:
         question_id: Optional[str] = None,
         underwrite: Optional[bool] = None,
         env: Optional[dict[str, str]] = None,
+        history: Optional[list[tuple[str, str]]] = None,
     ) -> AgentRunResult:
         """Chạy một lượt.
 
         underwrite: ép chế độ thẩm định (True) hoặc chỉ hỏi đáp (False); None = đoán từ câu hỏi.
         env: biến môi trường thêm cho riêng tiến trình MCP của lượt này (phạm vi hồ sơ, mã lượt chạy).
+        history: các cặp (câu hỏi, câu trả lời) trước đó trong cùng cuộc trò chuyện hỏi đáp.
         """
 
         app_id = app_id.strip()
@@ -299,10 +301,13 @@ class Agent:
 
                 # LỌC PROMPT
                 active_prompt = self.underwrite_prompt if is_underwrite else self.qa_prompt
-                messages: list[dict[str, Any]] = [
-                    {"role": "system", "content": active_prompt},
-                    {"role": "user", "content": query},
-                ]
+                messages: list[dict[str, Any]] = [{"role": "system", "content": active_prompt}]
+                if not is_underwrite and history:
+                    for prev_q, prev_a in history:
+                        if prev_q and prev_a:
+                            messages.append({"role": "user", "content": prev_q})
+                            messages.append({"role": "assistant", "content": prev_a})
+                messages.append({"role": "user", "content": query})
 
 
                 # 2. Vòng lặp ReAct

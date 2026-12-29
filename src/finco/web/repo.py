@@ -24,7 +24,7 @@ from finco.web.auth import User
 LEASE_SECONDS = 120
 MAX_ATTEMPTS = 3
 
-RUN_COLUMNS = ("id, kind, app_id, question, requested_by, status, attempt, model, answer, error_code, llm_calls, "
+RUN_COLUMNS = ("id, kind, app_id, question, requested_by, thread_id, status, attempt, model, answer, error_code, llm_calls, "
                "prompt_tokens, completion_tokens, cached_tokens, reasoning_tokens, created_at, started_at, finished_at")
 
 # Hồ sơ mỗi vai trò được xem. Vai trò không có ở đây thì không xem được hồ sơ nào.
@@ -136,6 +136,31 @@ class Repo:
         """Không kiểm quyền: chỉ dùng cho worker và test."""
         with self.pool.connection() as c:
             return c.execute("SELECT * FROM applications WHERE app_id = %s", (app_id,)).fetchone()
+
+    def board_stats(self, user: User) -> dict[str, Any]:
+        """Thống kê tổng quan trong phạm vi hồ sơ người dùng được phép xem."""
+        scope = _SCOPE.get(user.role, "false")
+        with self.pool.connection() as c:
+            summary = c.execute(
+                f"SELECT count(*)::int AS total_apps, coalesce(sum(a.amount), 0)::bigint AS total_amount "
+                f"FROM applications a WHERE {scope}",
+                {"me": user.sub},
+            ).fetchone()
+            status_rows = c.execute(
+                f"SELECT a.status, count(*)::int AS n FROM applications a WHERE {scope} GROUP BY a.status",
+                {"me": user.sub},
+            ).fetchall()
+            ai_runs = c.execute(
+                f"SELECT count(*)::int AS n FROM runs r JOIN applications a ON a.app_id = r.app_id "
+                f"WHERE r.kind = 'underwrite' AND r.status = 'succeeded' AND {scope}",
+                {"me": user.sub},
+            ).fetchone()["n"]
+        return {
+            "total_apps": summary["total_apps"],
+            "total_amount": summary["total_amount"],
+            "by_status": {r["status"]: r["n"] for r in status_rows},
+            "ai_runs_total": ai_runs,
+        }
 
     # ------------------------------------------------------------------ quy trình duyệt
     def _log(self, c, user: User, action: str, app_id: str, **detail: Any) -> None:
@@ -363,7 +388,8 @@ class Repo:
 
     # ------------------------------------------------------------------ tạo và đọc lượt chạy
     def create_run(self, *, user: str, kind: str, app_id: Optional[str], question: Optional[str],
-                   idempotency_key: Optional[str], runs_per_hour: int, daily_token_cap: int) -> tuple[dict, bool]:
+                   idempotency_key: Optional[str], runs_per_hour: int, daily_token_cap: int,
+                   thread_id: Optional[uuid.UUID] = None) -> tuple[dict, bool]:
         """Tạo lượt chạy. Trả (lượt chạy, True nếu mới tạo).
 
         Cùng idempotency_key, hoặc hồ sơ đang có lượt thẩm định chưa xong: trả lại lượt cũ.
@@ -380,6 +406,11 @@ class Repo:
                 raise UnknownApplication(app_id)
             if kind == "underwrite" and (old := self._active_run(c, app_id)):
                 return old, False
+            if kind == "question" and thread_id is not None:
+                # Không cho phép nối vào cuộc trò chuyện của người dùng khác.
+                if c.execute("SELECT 1 FROM runs WHERE thread_id = %s AND requested_by <> %s LIMIT 1",
+                             (thread_id, user)).fetchone():
+                    raise workflow.Denied("Bạn không có quyền truy cập cuộc trò chuyện này.")
 
             used = c.execute(
                 """SELECT (SELECT count(*) FROM runs WHERE requested_by = %s AND created_at > now() - interval '1 hour') AS runs,
@@ -389,17 +420,75 @@ class Repo:
                 raise LimitExceeded(f"Bạn đã dùng hết {runs_per_hour} lượt chạy AI trong một giờ. Vui lòng thử lại sau.")
             if used["tokens"] >= daily_token_cap:
                 raise LimitExceeded("Hệ thống đã dùng hết hạn mức AI trong 24 giờ qua. Vui lòng thử lại sau.")
+            run_id = uuid.uuid4()
+            effective_thread = (thread_id or run_id) if kind == "question" else None
             try:
                 with c.transaction():
                     row = c.execute(
-                        f"INSERT INTO runs (id, kind, app_id, question, requested_by, idempotency_key) "
-                        f"VALUES (%s, %s, %s, %s, %s, %s) RETURNING {RUN_COLUMNS}",
-                        (uuid.uuid4(), kind, app_id, question, user, idempotency_key)).fetchone()
+                        f"INSERT INTO runs (id, kind, app_id, question, requested_by, thread_id, idempotency_key) "
+                        f"VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING {RUN_COLUMNS}",
+                        (run_id, kind, app_id, question, user, effective_thread, idempotency_key)).fetchone()
             except errors.UniqueViolation:  # người khác vừa tạo lượt cho cùng hồ sơ
                 if row := self._active_run(c, app_id):
                     return row, False
                 raise
             return row, True
+
+    def thread_history(self, run: dict, limit: int = 8) -> list[tuple[str, str]]:
+        """Các cặp (câu hỏi, câu trả lời) đã hoàn tất trước lượt hiện tại trong cùng cuộc trò chuyện."""
+        tid = run.get("thread_id")
+        if run.get("kind") != "question" or not tid:
+            return []
+        with self.pool.connection() as c:
+            rows = c.execute(
+                """
+                SELECT question, answer FROM (
+                    SELECT question, answer, created_at
+                    FROM runs
+                    WHERE kind = 'question' AND requested_by = %s AND thread_id = %s
+                      AND id <> %s AND created_at <= %s
+                      AND status = 'succeeded' AND question IS NOT NULL AND answer IS NOT NULL
+                    ORDER BY created_at DESC LIMIT %s
+                ) recent
+                ORDER BY created_at ASC
+                """, (run["requested_by"], tid, run["id"], run["created_at"], limit),
+            ).fetchall()
+        return [(r["question"], r["answer"][:2000]) for r in rows]
+
+    def list_threads(self, user: str, limit: int = 30) -> list[dict]:
+        """Danh sách các cuộc trò chuyện hỏi đáp của người dùng, mới nhất trước."""
+        with self.pool.connection() as c:
+            return c.execute(
+                """
+                SELECT coalesce(thread_id, id) AS thread_id,
+                       (array_agg(question ORDER BY created_at ASC))[1] AS title,
+                       max(created_at) AS last_at,
+                       count(*)::int AS turns,
+                       bool_or(status IN ('queued', 'running')) AS active
+                FROM runs
+                WHERE kind = 'question' AND requested_by = %s
+                GROUP BY coalesce(thread_id, id)
+                ORDER BY last_at DESC LIMIT %s
+                """, (user, limit),
+            ).fetchall()
+
+    def get_thread(self, user: str, thread_id: uuid.UUID, limit: int = 50) -> list[dict]:
+        """Toàn bộ các lượt hỏi đáp (kèm bước tra cứu) của một cuộc trò chuyện, theo thứ tự thời gian."""
+        with self.pool.connection() as c:
+            runs = c.execute(
+                f"SELECT {RUN_COLUMNS} FROM runs "
+                "WHERE kind = 'question' AND requested_by = %s AND coalesce(thread_id, id) = %s "
+                "ORDER BY created_at ASC LIMIT %s",
+                (user, thread_id, limit),
+            ).fetchall()
+            for r in runs:
+                r["steps"] = c.execute(
+                    "SELECT seq, tool, args, result, created_at FROM run_steps "
+                    "WHERE run_id = %s AND attempt = %s ORDER BY seq",
+                    (r["id"], r["attempt"]),
+                ).fetchall()
+                r["recommendation"] = None
+            return runs
 
     @staticmethod
     def _active_run(c, app_id: Optional[str]) -> Optional[dict]:

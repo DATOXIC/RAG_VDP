@@ -9,6 +9,19 @@ const reasons = (codes: string[]) => codes.map((c) => REASON[c] ?? c).join("; ")
 export function Check({ app }: { app: Application }) {
   const { rule, ai, check } = app;
   if (!rule) return <div className="warn"><b>Không kiểm tra được theo chính sách</b><p>Không có chính sách nào hiệu lực vào ngày nộp hồ sơ này.</p></div>;
+  if (check === "match" && ai) {
+    return (
+      <section className="compare">
+        <div className="rule-compact">
+          <span className={`dot ${rule.decision}`}><Icon name="approve" size={14} stroke={3.2} /></span>
+          <div>
+            <b>Khớp chính sách: {DECISION[rule.decision]}</b>
+            <p className="soft">{rule.summary}</p>
+          </div>
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="compare">
       <h2>{app.status === "draft" ? "Nếu nộp bây giờ" : "Kiểm tra theo chính sách"}</h2>
@@ -23,7 +36,6 @@ export function Check({ app }: { app: Application }) {
       {check === "codes" && ai && (
         <div className="mild"><b>AI cùng kết quả nhưng khác lý do</b><p>AI nêu: {reasons(ai.reason_codes)}. Hệ thống dùng lý do theo chính sách.</p></div>
       )}
-      {check === "match" && <p className="agree"><Icon name="approve" size={14} stroke={3.2} />AI đề xuất giống kết quả này</p>}
     </section>
   );
 }

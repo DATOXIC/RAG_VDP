@@ -80,10 +80,11 @@ class Worker:
         done = threading.Event()
         beat = threading.Thread(target=self._heartbeat, args=(run, done, lost), daemon=True)
         beat.start()
+        history = self.repo.thread_history(run) if run["kind"] == "question" else []
         try:
             result = asyncio.run(asyncio.wait_for(agent.run(
                 run["app_id"] or "Q", question=run["question"], question_id=str(run["id"]),
-                underwrite=run["kind"] == "underwrite", env=env), RUN_TIMEOUT))
+                underwrite=run["kind"] == "underwrite", env=env, history=history), RUN_TIMEOUT))
         except TimeoutError:
             result = AgentRunResult(app_id=run["app_id"] or "Q", success=False, error_message="timeout")
         finally:
