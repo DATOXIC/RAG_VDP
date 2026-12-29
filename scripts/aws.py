@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import mimetypes
+import os
 import shutil
 import subprocess
 import sys
@@ -26,6 +27,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def outputs() -> dict[str, str]:
+    if param := os.getenv("FINCO_DEPLOY_PARAM"):
+        region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION") or "ap-south-1"
+        raw = boto3.client("ssm", region).get_parameter(Name=param)["Parameter"]["Value"]
+        return json.loads(raw)
     raw = subprocess.run(["terraform", f"-chdir={ROOT / 'infra'}", "output", "-json"], check=True, capture_output=True, text=True).stdout
     values = {k: v["value"] for k, v in json.loads(raw).items()}
     if not values:

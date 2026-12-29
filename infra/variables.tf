@@ -59,3 +59,15 @@ variable "llm_region" {
   type        = string
   default     = "ap-south-1"
 }
+
+variable "github_repo" {
+  description = "Repo GitHub được phép deploy qua OIDC, dạng owner/repo (vd: DATOXIC/RAG_VDP). Để trống nếu chưa bật CD."
+  type        = string
+  default     = ""
+}
+
+variable "github_branch" {
+  description = "Nhánh GitHub được phép mượn quyền deploy lên AWS."
+  type        = string
+  default     = "main"
+}
