@@ -2,6 +2,7 @@ output "url" { value = "https://${aws_cloudfront_distribution.web.domain_name}" 
 output "region" { value = var.region }
 output "web_bucket" { value = aws_s3_bucket.web.bucket }
 output "ops_bucket" { value = aws_s3_bucket.ops.bucket }
+output "docs_bucket" { value = aws_s3_bucket.docs.bucket }
 output "distribution_id" { value = aws_cloudfront_distribution.web.id }
 output "instance_id" { value = aws_instance.app.id }
 output "db_id" { value = aws_db_instance.main.identifier }

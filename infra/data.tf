@@ -66,3 +66,40 @@ resource "aws_sqs_queue" "runs" {
   sqs_managed_sse_enabled    = true
   redrive_policy             = jsonencode({ deadLetterTargetArn = aws_sqs_queue.dead.arn, maxReceiveCount = 10 })
 }
+
+# Bucket riêng tư lưu file chứng từ hồ sơ (CCCD, HĐLĐ, sao kê...). Trình duyệt tải trực tiếp bằng Presigned URL.
+resource "aws_s3_bucket" "docs" {
+  bucket        = "finco-docs-${local.account}-${random_string.suffix.result}"
+  force_destroy = true
+}
+
+resource "aws_s3_bucket_public_access_block" "docs" {
+  bucket                  = aws_s3_bucket.docs.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_versioning" "docs" {
+  bucket = aws_s3_bucket.docs.id
+  versioning_configuration { status = "Enabled" }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "docs" {
+  bucket = aws_s3_bucket.docs.id
+  rule {
+    apply_server_side_encryption_by_default { sse_algorithm = "AES256" }
+  }
+}
+
+resource "aws_s3_bucket_cors_configuration" "docs" {
+  bucket = aws_s3_bucket.docs.id
+  cors_rule {
+    allowed_headers = ["content-type"]
+    allowed_methods = ["PUT", "GET"]
+    allowed_origins = ["https://${aws_cloudfront_distribution.web.domain_name}"]
+    expose_headers  = ["ETag"]
+    max_age_seconds = 300
+  }
+}

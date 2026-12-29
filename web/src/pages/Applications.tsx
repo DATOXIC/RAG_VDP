@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from "react-router";
-import { api, isActive, useGet, useRun, type ApiError, type Application, type ApplicationRow, type Figures, type Role } from "../api";
+import { api, isActive, useGet, useRun, type ApiError, type Application, type ApplicationRow, type DocFile, type Figures, type Role } from "../api";
 import { Check, DecisionForm, History } from "../Decide";
-import { DOC, REQUIRED, STATUS, VIEW, VIEWS, day, initials, percent, time, vnd } from "../format";
+import { DOC, REQUIRED, STATUS, VIEW, VIEWS, day, fileSize, initials, percent, time, vnd } from "../format";
 import { Icon, type IconName } from "../icons";
 import { RunView } from "../RunView";
 import { Tags } from "../Tags";
@@ -178,14 +178,7 @@ function File({ appId, view, onChange }: { appId: string; view: string; onChange
             </dl>
           </Section>
           <Section icon="file" title="Chứng từ">
-            <ul className="docs">
-              {[...new Set([...REQUIRED[app.income_type], ...app.docs_submitted])].map((d) => (
-                <li key={d}><span>{DOC[d] ?? d}</span>
-                  {app.docs_submitted.includes(d) ? <span className="ok"><Icon name="approve" size={13} stroke={3.5} />Đã nộp</span>
-                    : <span className="lack"><Icon name="need_info" size={13} stroke={3.5} />Còn thiếu</span>}
-                </li>
-              ))}
-            </ul>
+            <Documents app={app} canEdit={can.edit} disabled={off} onChanged={reload} />
           </Section>
           {app.note && <Section icon="pencil" title="Ghi chú"><p className="note">{app.note}</p></Section>}
           {can.assign && <Section icon="person" title="Phân công"><Assign current={app.assignee} disabled={off} onAssign={assign} /></Section>}
@@ -217,6 +210,128 @@ function File({ appId, view, onChange }: { appId: string; view: string; onChange
           : <div className="box"><b>AI chưa thẩm định</b><p>{app.status === "draft" ? "AI tự chạy khi bạn nộp hồ sơ." : "Người đang xử lý hồ sơ bấm “Thẩm định bằng AI” để AI đọc hồ sơ, tra chính sách và đề xuất."}</p></div>}
       </aside>
     </article>
+  );
+}
+
+const ALLOWED_TYPES = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp"]);
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+
+async function sha256Hex(file: File): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function Documents({ app, canEdit, disabled, onChanged }: { app: Application; canEdit: boolean; disabled: boolean; onChanged: () => void }) {
+  const [busyDoc, setBusyDoc] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const files = app.documents ?? [];
+  const docTypes = [...new Set([...REQUIRED[app.income_type], ...app.docs_submitted, ...files.map((f) => f.doc_type)])];
+
+  const upload = async (docType: string, file: File) => {
+    setErr(null);
+    if (!ALLOWED_TYPES.has(file.type)) {
+      setErr("Chỉ chấp nhận file PDF, JPG, PNG hoặc WebP.");
+      return;
+    }
+    if (file.size <= 0 || file.size > MAX_FILE_BYTES) {
+      setErr("Kích thước file phải từ 1 byte đến tối đa 10 MB.");
+      return;
+    }
+    setBusyDoc(docType);
+    try {
+      const sha256 = await sha256Hex(file);
+      const pre = await api<{ doc_id: string; s3_key: string; upload_url: string; headers: Record<string, string> }>(
+        `/applications/${app.app_id}/documents/presign`,
+        { method: "POST", body: { doc_type: docType, filename: file.name, content_type: file.type, size_bytes: file.size, sha256 } },
+      );
+      const put = await fetch(pre.upload_url, { method: "PUT", headers: pre.headers, body: file });
+      if (!put.ok) throw new Error("Không tải được file lên kho lưu trữ S3.");
+      await api(`/applications/${app.app_id}/documents`, {
+        method: "POST",
+        body: { doc_id: pre.doc_id, s3_key: pre.s3_key, doc_type: docType, filename: file.name, content_type: file.type, size_bytes: file.size, sha256 },
+      });
+      onChanged();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Chưa tải được file chứng từ.");
+    } finally {
+      setBusyDoc(null);
+    }
+  };
+
+  const openFile = async (f: DocFile) => {
+    setErr(null);
+    try {
+      const { url } = await api<{ url: string }>(`/applications/${app.app_id}/documents/${f.id}/url`);
+      window.open(url, "_blank", "noopener,noreferrer");
+    } catch (e) {
+      setErr((e as ApiError).message);
+    }
+  };
+
+  const removeFile = async (f: DocFile) => {
+    setErr(null);
+    setBusyDoc(f.id);
+    try {
+      await api(`/applications/${app.app_id}/documents/${f.id}`, { method: "DELETE" });
+      onChanged();
+    } catch (e) {
+      setErr((e as ApiError).message);
+    } finally {
+      setBusyDoc(null);
+    }
+  };
+
+  return (
+    <div className="docs-wrap">
+      {err && <p className="warn" role="alert">{err}</p>}
+      <ul className="docs">
+        {docTypes.map((d) => {
+          const list = files.filter((f) => f.doc_type === d);
+          const submitted = app.docs_submitted.includes(d) || list.length > 0;
+          return (
+            <li key={d}>
+              <div className="doc-head">
+                <span className="strong">{DOC[d] ?? d}</span>
+                {submitted ? <span className="ok"><Icon name="approve" size={13} stroke={3.5} />Đã nộp</span>
+                  : <span className="lack"><Icon name="need_info" size={13} stroke={3.5} />Còn thiếu</span>}
+              </div>
+              {list.length > 0 && (
+                <ul className="doc-files">
+                  {list.map((f) => (
+                    <li key={f.id} className="doc-file">
+                      <span className="soft" title={f.filename}>{f.filename} ({fileSize(f.size_bytes)})</span>
+                      <span className="doc-actions">
+                        <button type="button" className="link-btn" onClick={() => void openFile(f)} disabled={disabled}>Xem</button>
+                        {canEdit && (
+                          <button type="button" className="link-btn danger" onClick={() => void removeFile(f)} disabled={disabled || busyDoc === f.id}>
+                            Xóa
+                          </button>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {canEdit && (
+                <label className={disabled || busyDoc === d ? "chip upload-btn off-btn" : "chip upload-btn"}>
+                  {busyDoc === d ? "Đang tải lên S3…" : list.length ? "Thêm file" : "Tải file lên"}
+                  <input
+                    type="file"
+                    accept=".pdf,image/jpeg,image/png,image/webp"
+                    disabled={disabled || busyDoc !== null}
+                    onChange={(e) => {
+                      const picked = e.target.files?.[0];
+                      e.target.value = "";
+                      if (picked) void upload(d, picked);
+                    }}
+                  />
+                </label>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 

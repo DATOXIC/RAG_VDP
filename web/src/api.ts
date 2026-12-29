@@ -34,9 +34,14 @@ export type DecisionRecord = {
   differs: boolean; ai_decision: Decision | null; created_at: string;
 };
 export type Level = "officer" | "manager" | "council";
+export type DocFile = {
+  id: string; doc_type: string; filename: string; content_type: string; size_bytes: number;
+  sha256: string; uploaded_by_name: string; uploaded_at: string;
+};
 export type Application = ApplicationData & {
   app_id: string; product: string; submitted_date: string; status: Status; version: number; submitted_at: string;
   assignee: string | null; mine: boolean; runs: RunSummary[]; decisions: DecisionRecord[];
+  documents?: DocFile[];
   /** Kết quả tính bằng mã theo chính sách; null khi không có chính sách hiệu lực vào ngày nộp. */
   rule: { decision: Decision; reason_codes: string[]; summary: string; cited_docs: string[]; level: Level | null;
     max_dti_percent: number; missing_docs: string[]; figures: Figures | null } | null;
