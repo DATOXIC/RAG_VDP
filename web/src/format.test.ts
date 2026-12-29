@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Step } from "./api";
-import { ceiling, day, excerpts, figures, initials, percent, sources, time, vnd } from "./format";
+import { day, excerpts, figures, initials, percent, sources, time, vnd } from "./format";
 
 const step = (tool: string, result: string): Step => ({ seq: 1, tool, args: {}, result });
 
@@ -25,23 +25,12 @@ test("lấy số liệu của lần tính DTI thành công cuối", () => {
   expect(figures([step("calc_dti", "định dạng lạ")])).toBeNull();
 });
 
-const cp01 = (v: string, from: string, cap: number) =>
-  `[CP-01 ${v} · ${from}]\n4. DTI tối đa\n4.1. Tỷ lệ nợ trên thu nhập (DTI) tối đa được phép là **${cap}%**. Hồ sơ lớn hơn bị từ chối.`;
-
 test("gộp đoạn chính sách theo tài liệu, bỏ đoạn trùng và lần tra lỗi", () => {
-  const a = step("search_policy", cp01("v1", "2024-01-01", 50) + "\n\n[CP-05 v1 · 2024-01-01]\nđoạn một");
+  const a = step("search_policy", "[CP-01 v1 · 2024-01-01]\n4. DTI tối đa" + "\n\n[CP-05 v1 · 2024-01-01]\nđoạn một");
   const b = step("search_policy", "[CP-05 v1 · 2024-01-01]\nđoạn một\n\n[CP-05 v1 · 2024-01-01]\nđoạn hai");
   const got = excerpts([a, b, step("search_policy", "Error: hỏng")]);
   expect([...got.keys()]).toEqual(["CP-01 v1", "CP-05 v1"]);
   expect(got.get("CP-05 v1")).toBe("đoạn một\n\nđoạn hai");
-});
-
-test("trần DTI lấy từ CP-01 đã đọc, không đoán khi có hai phiên bản", () => {
-  const v1 = step("search_policy", cp01("v1", "2024-01-01", 50)), v2 = step("search_policy", cp01("v2", "2025-04-01", 45));
-  expect(ceiling([v1])).toBe(50);
-  expect(ceiling([v1, v2], ["CP-01 v2"])).toBe(45);
-  expect(ceiling([v1, v2])).toBeNull();
-  expect(ceiling([])).toBeNull();
 });
 
 test("định dạng", () => {

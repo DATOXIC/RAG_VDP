@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass
 from typing import Any, Optional
 
+import httpx
 import jwt
 
+log = logging.getLogger("finco.auth")
 ROLES = ("officer", "manager", "council", "compliance", "admin")
 
 
@@ -27,17 +30,24 @@ class NoRole(Exception):
 
 
 class DevAuth:
-    """Không kiểm tra gì. Chỉ dùng ở máy cá nhân."""
+    """Không kiểm tra gì. Chỉ dùng ở máy cá nhân. Token "dev:<vai trò>" để thử từng vai trò."""
 
     def authenticate(self, token: Optional[str]) -> User:
-        return User("dev-user", "dev", "officer")
+        role = (token or "").removeprefix("dev:")
+        if role not in ROLES or role == "officer":
+            return User("dev-user", "dev", "officer")
+        return User(f"dev-{role}", f"dev-{role}", role)
+
+    def email(self, token: str) -> Optional[str]:
+        return None
 
     def public_config(self) -> dict[str, str]:
         return {"mode": "dev"}
 
 
 class CognitoAuth:
-    def __init__(self, region: str, pool_id: str, client_id: str, domain: str, keys: Any = None):
+    def __init__(self, region: str, pool_id: str, client_id: str, domain: str, keys: Any = None, http: Any = httpx):
+        self.http = http
         self.issuer = f"https://cognito-idp.{region}.amazonaws.com/{pool_id}"
         self.client_id, self.domain = client_id, domain
         self.keys = keys or jwt.PyJWKClient(f"{self.issuer}/.well-known/jwks.json", cache_keys=True, timeout=5)
@@ -59,6 +69,16 @@ class CognitoAuth:
         if role is None:
             raise NoRole()
         return User(claims["sub"], str(claims.get("username", claims["sub"])), role)
+
+    def email(self, token: str) -> Optional[str]:
+        """Email của người giữ token, hỏi thẳng Cognito vì access token không chứa. Lỗi thì trả None, không chặn đăng nhập."""
+        try:
+            r = self.http.get(f"{self.domain}/oauth2/userInfo", headers={"Authorization": f"Bearer {token}"}, timeout=5)
+            r.raise_for_status()
+            return r.json().get("email")
+        except (httpx.HTTPError, ValueError) as e:
+            log.warning("Không lấy được email người dùng: %s", type(e).__name__)
+            return None
 
     def public_config(self) -> dict[str, str]:
         return {"mode": "cognito", "authority": self.issuer, "client_id": self.client_id, "domain": self.domain}

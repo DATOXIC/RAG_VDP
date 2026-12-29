@@ -1,24 +1,23 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, NavLink, useParams } from "react-router";
-import { api, isActive, useGet, useRun, type ApiError, type Application, type ApplicationRow } from "../api";
-import { DECISION, DOC, ceiling, day, figures, initials, percent, time, vnd, type Figures } from "../format";
+import { Link, NavLink, useNavigate, useParams, useSearchParams } from "react-router";
+import { api, isActive, useGet, useRun, type ApiError, type Application, type ApplicationRow, type Figures, type Role } from "../api";
+import { Check, DecisionForm, History } from "../Decide";
+import { DOC, REQUIRED, STATUS, VIEW, VIEWS, day, initials, percent, time, vnd } from "../format";
 import { Icon, type IconName } from "../icons";
 import { RunView } from "../RunView";
+import { Tags } from "../Tags";
+import { ApplicationForm } from "./ApplicationForm";
 
-function Tag({ row }: { row: ApplicationRow }) {
-  const [tone, icon, text]: [string, IconName, string] =
-    isActive(row.run_status) ? ["none", "rerun", "Đang xử lý"]
-      : row.decision ? [row.decision, row.decision, `AI: ${DECISION[row.decision]}`]
-      : row.run_status === "failed" ? ["reject", "failed", "Chạy lỗi"]
-      : ["none", "none", "Chưa thẩm định"];
-  return <span className={`tag ${tone}`}><Icon name={icon} size={11} stroke={3.5} />{text}</span>;
-}
-
-export function Applications() {
+export function Applications({ role, creating }: { role: Role; creating?: boolean }) {
   const { appId } = useParams();
+  const [params, setParams] = useSearchParams();
+  const go = useNavigate();
+  const views = VIEWS[role] ?? ["all"];
+  const view = views.find((v) => v === params.get("view")) ?? "all";
   const [q, setQ] = useState("");
   const [version, setVersion] = useState(0);
-  const list = useGet<{ items: ApplicationRow[]; total: number }>(`/applications?limit=100&q=${encodeURIComponent(q)}`, version);
+  const list = useGet<{ items: ApplicationRow[]; total: number }>(`/applications?limit=100&view=${view}&q=${encodeURIComponent(q)}`, version);
+  const refresh = () => setVersion((v) => v + 1);
 
   // Mở thẳng bằng đường dẫn: cuộn danh sách tới hồ sơ đang xem.
   const queue = useRef<HTMLUListElement>(null);
@@ -26,24 +25,30 @@ export function Applications() {
   useEffect(() => { queue.current?.querySelector(".active")?.scrollIntoView({ block: "nearest" }); }, [appId, loaded]);
 
   return (
-    <div className={appId ? "bench has-file" : "bench"}>
+    <div className={appId || creating ? "bench has-file" : "bench"}>
       <aside className="queue" aria-label="Danh sách hồ sơ">
         <div className="queue-head"><h2>Hồ sơ vay</h2>{list.data && <span className="soft">{list.data.total} hồ sơ</span>}</div>
+        <div className="queue-tools">
+          {role === "officer" && <Link className="btn" to="/ho-so/moi"><Icon name="plus" stroke={2.4} />Tạo hồ sơ</Link>}
+          <select aria-label="Lọc theo trạng thái" value={view} onChange={(e) => setParams({ view: e.target.value }, { replace: true })}>
+            {views.map((v) => <option key={v} value={v}>{VIEW[v]}</option>)}
+          </select>
+        </div>
         <label className="find">
           <Icon name="search" />
           <input type="search" value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} placeholder="Tìm mã hoặc tên" aria-label="Tìm hồ sơ theo mã hoặc tên" />
         </label>
         {list.error && <p className="warn" role="alert">{list.error.message}</p>}
-        {list.data?.total === 0 && <p className="soft pad">Không có hồ sơ nào khớp “{q}”. Thử mã như APP-014 hoặc một phần họ tên.</p>}
+        {list.data?.total === 0 && <p className="soft pad">{q ? `Không có hồ sơ nào khớp “${q}”. Thử mã như APP-014 hoặc một phần họ tên.` : "Không có hồ sơ nào ở nhóm này."}</p>}
         <ul ref={queue}>
           {list.data?.items.map((a) => (
             <li key={a.app_id}>
-              <NavLink to={`/ho-so/${a.app_id}`} className={({ isActive: on }) => (on ? "item active" : "item")}>
+              <NavLink to={`/ho-so/${a.app_id}?view=${view}`} className={({ isActive: on }) => (on ? "item active" : "item")}>
                 <span className="ava" aria-hidden="true">{initials(a.applicant_name)}</span>
                 <span className="item-main">
                   <b>{a.applicant_name}</b>
                   <span className="line"><span className="strong">{vnd(a.amount)}</span><span className="soft">{a.app_id}</span></span>
-                  <Tag row={a} />
+                  <Tags row={a} />
                 </span>
               </NavLink>
             </li>
@@ -51,8 +56,9 @@ export function Applications() {
         </ul>
       </aside>
       <main className="desk">
-        {appId ? <File key={appId} appId={appId} onChange={() => setVersion((v) => v + 1)} />
-          : <p className="soft empty">Chọn một hồ sơ ở danh sách để xem chi tiết và chạy thẩm định.</p>}
+        {creating ? <ApplicationForm onSaved={refresh} onCancel={() => void go("/")} />
+          : appId ? <File key={appId} appId={appId} view={view} onChange={refresh} />
+          : <p className="soft empty">Chọn một hồ sơ ở danh sách để xem chi tiết và xử lý.</p>}
       </main>
     </div>
   );
@@ -60,44 +66,62 @@ export function Applications() {
 
 const Skeleton = ({ label }: { label: string }) => <div role="status"><b>{label}</b><div className="sk" /><div className="sk" /><div className="sk" /></div>;
 
-function File({ appId, onChange }: { appId: string; onChange: () => void }) {
+function File({ appId, view, onChange }: { appId: string; view: string; onChange: () => void }) {
   const [version, setVersion] = useState(0);
   const file = useGet<Application>(`/applications/${appId}`, version);
   const [picked, setPicked] = useState<string | null>(null);
-  const [error, setError] = useState<ApiError | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [editing, setEditing] = useState(false);
   const app = file.data;
   const runId = picked ?? app?.runs[0]?.id ?? null;
   const { run, error: runError } = useRun(runId);
+  const reload = () => { setVersion((v) => v + 1); onChange(); };
 
-  // Lượt chạy vừa kết thúc: cập nhật nhãn ở danh sách.
-  const [settled, setSettled] = useState<string | null>(null);
-  if (run && !isActive(run.status) && settled !== run.id) {
-    setSettled(run.id);
-    queueMicrotask(onChange);
-  }
+  // Lượt chạy đang theo dõi vừa kết thúc: đọc lại hồ sơ để so đề xuất AI với chính sách.
+  const watching = useRef(false);
+  const status = run?.status;
+  useEffect(() => {
+    if (isActive(status)) watching.current = true;
+    else if (status && watching.current) { watching.current = false; reload(); }
+  }, [status]);
 
   if (!app) return <div className="pad-lg">{file.error ? <p className="warn" role="alert">{file.error.message}</p> : <Skeleton label="Đang mở hồ sơ…" />}</div>;
+  if (editing) return <ApplicationForm app={app} onSaved={() => { setEditing(false); reload(); }} onCancel={() => setEditing(false)} />;
 
-  const reload = () => { setVersion((v) => v + 1); onChange(); };
-  const start = async () => {
+  const act = async (work: () => Promise<string | null>) => {
     setSending(true);
     setError(null);
     try {
-      const { run_id } = await api<{ run_id: string }>(`/applications/${app.app_id}/runs`, { method: "POST" });
-      setPicked(run_id);
-      reload();
+      setError(await work());
     } catch (e) {
-      setError(e as ApiError);
+      setError((e as ApiError).message);
     } finally {
       setSending(false);
+      reload();
     }
   };
+  const start = () => act(async () => {
+    setPicked((await api<{ run_id: string }>(`/applications/${app.app_id}/runs`, { method: "POST" })).run_id);
+    return null;
+  });
+  const submit = () => act(async () => {
+    const out = await api<{ run_id: string | null; ai_error: string | null }>(`/applications/${app.app_id}/submit`, { method: "POST", body: { version: app.version } });
+    setPicked(out.run_id);
+    return out.ai_error && `Hồ sơ đã nộp nhưng AI chưa chạy. ${out.ai_error} Bạn vẫn thẩm định tay được.`;
+  });
+  const assign = (assignee?: string) => act(async () => {
+    await api(`/applications/${app.app_id}/assign`, { method: "POST", body: { assignee: assignee ?? null } });
+    return null;
+  });
+  const can = app.actions;
   const offline = [file.error, runError].some((e) => e?.status === 0);
-  const busy = sending || isActive(run?.status);
-  const sum = run ? figures(run.steps) : null;
-  const cap = run ? ceiling(run.steps, run.recommendation?.cited_docs) : null;
-  const pending = isActive(run?.status) ? "Đang tính" : "Chưa tính";
+  const off = sending || offline;
+  const busy = isActive(status);
+  const sum = app.rule?.figures ?? null;
+  const cap = app.rule?.max_dti_percent ?? null;
+  const resubmit = app.status === "need_info";
+  const outdated = run && run.created_at < app.submitted_at;
 
   return (
     <article className="file">
@@ -108,23 +132,30 @@ function File({ appId, onChange }: { appId: string; onChange: () => void }) {
         </div>
       )}
       <header className="hero">
-        <Link className="back" to="/"><Icon name="back" />Danh sách hồ sơ</Link>
+        <Link className="back" to={`/ho-so?view=${view}`}><Icon name="back" />Danh sách hồ sơ</Link>
         <div className="who">
           <span className="ava" aria-hidden="true">{initials(app.applicant_name)}</span>
           <div>
             <h1>{app.applicant_name}</h1>
             <p className="who-meta"><span>{app.app_id}</span><span>{app.product}</span><span>Nộp ngày {day(app.submitted_date)}</span></p>
           </div>
-          <span className="state">Chưa có quyết định chính thức</span>
-          <button className="btn" onClick={start} disabled={busy || offline}>
-            <Icon name="rerun" stroke={2.2} />{busy ? "Đang thẩm định…" : app.runs.length ? "Thẩm định lại" : "Thẩm định bằng AI"}
-          </button>
+          <span className="state">{STATUS[app.status]}</span>
+          <div className="hero-actions">
+            {can.claim && <button className="btn" onClick={() => assign()} disabled={off}>Nhận hồ sơ</button>}
+            {can.edit && <button className={app.status === "draft" ? "btn ghost" : "btn"} onClick={() => setEditing(true)} disabled={off}><Icon name="pencil" />{resubmit ? "Bổ sung hồ sơ" : "Sửa"}</button>}
+            {can.edit && <button className={resubmit ? "btn ghost" : "btn"} onClick={submit} disabled={off}>{resubmit ? "Nộp lại" : "Nộp hồ sơ"}</button>}
+            {can.run && (
+              <button className="btn ghost" onClick={start} disabled={off || busy}>
+                <Icon name="rerun" stroke={2.2} />{busy ? "AI đang thẩm định…" : app.runs.length ? "Chạy lại AI" : "Thẩm định bằng AI"}
+              </button>
+            )}
+          </div>
         </div>
         <dl className="figs">
           <div><dt>Số tiền vay</dt><dd className="big">{vnd(app.amount)}</dd></div>
           <div><dt>Kỳ hạn</dt><dd>{app.term_months} tháng</dd></div>
-          <div><dt>Trả góp dự kiến mỗi tháng</dt><dd>{sum ? vnd(sum.payment) : pending}</dd></div>
-          <div><dt>{cap ? `DTI, trần ${cap}%` : "DTI (nợ trên thu nhập)"}</dt><dd>{sum ? percent(sum.ratio) : pending}</dd></div>
+          <div><dt>Trả góp dự kiến mỗi tháng</dt><dd>{sum ? vnd(sum.payment) : "Chưa tính"}</dd></div>
+          <div><dt>{cap ? `DTI, trần ${cap}%` : "DTI (nợ trên thu nhập)"}</dt><dd>{sum ? percent(sum.ratio) : "Chưa tính"}</dd></div>
         </dl>
       </header>
 
@@ -132,7 +163,7 @@ function File({ appId, onChange }: { appId: string; onChange: () => void }) {
         <div className="sheet">
           <Section icon="money" title="Khả năng trả nợ mỗi tháng">
             {sum ? <Capacity sum={sum} cap={cap} />
-              : <p className="soft">Có số liệu sau khi AI chạy bước tính DTI. Hồ sơ thiếu chứng từ hoặc chưa khai báo nợ thì AI không tính.</p>}
+              : <p className="soft">Chỉ tính DTI khi hồ sơ không bị loại trừ, đủ chứng từ và đã khai báo nợ.</p>}
           </Section>
           <Section icon="person" title="Người vay">
             <dl className="info">
@@ -142,22 +173,31 @@ function File({ appId, onChange }: { appId: string; onChange: () => void }) {
               <Fact name="Thu nhập chính">{vnd(app.monthly_income)}</Fact>
               <Fact name="Thu nhập phụ">{vnd(app.supplementary_income)}</Fact>
               <Fact name="Đang trả nợ mỗi tháng">{app.existing_debt_monthly === null ? "Chưa khai báo" : vnd(app.existing_debt_monthly)}</Fact>
+              <Fact name="Chuyên viên phụ trách">{app.assignee ?? "Chưa ai nhận"}</Fact>
               <Fact name="Nợ quá hạn 12 tháng">{app.overdue_30d_12m ? "Có, trên 30 ngày" : "Không"}</Fact>
             </dl>
           </Section>
-          <Section icon="file" title="Chứng từ đã nộp">
-            {app.docs_submitted.length ? (
-              <ul className="docs">
-                {app.docs_submitted.map((d) => <li key={d}><span>{DOC[d] ?? d}</span><span className="ok"><Icon name="approve" size={13} stroke={3.5} />Đã nộp</span></li>)}
-              </ul>
-            ) : <p className="soft">Chưa nộp chứng từ nào.</p>}
+          <Section icon="file" title="Chứng từ">
+            <ul className="docs">
+              {[...new Set([...REQUIRED[app.income_type], ...app.docs_submitted])].map((d) => (
+                <li key={d}><span>{DOC[d] ?? d}</span>
+                  {app.docs_submitted.includes(d) ? <span className="ok"><Icon name="approve" size={13} stroke={3.5} />Đã nộp</span>
+                    : <span className="lack"><Icon name="need_info" size={13} stroke={3.5} />Còn thiếu</span>}
+                </li>
+              ))}
+            </ul>
           </Section>
           {app.note && <Section icon="pencil" title="Ghi chú"><p className="note">{app.note}</p></Section>}
+          {can.assign && <Section icon="person" title="Phân công"><Assign current={app.assignee} disabled={off} onAssign={assign} /></Section>}
+          {app.decisions.length > 0 && <Section icon="list" title="Lịch sử quyết định"><History app={app} /></Section>}
         </div>
       </div>
 
-      <aside className="ai" aria-label="Kết quả AI thẩm định">
-        {error && <p className="warn" role="alert">{error.message}</p>}
+      <aside className="ai" aria-label="Kiểm tra, quyết định và kết quả AI">
+        {error && <p className="warn" role="alert">{error}</p>}
+        <Check app={app} />
+        {can.decide.length > 0 && <DecisionForm key={app.version} app={app} onDone={reload} />}
+        {can.blocked && <p className="box">{can.blocked}</p>}
         {runError && !offline && <p className="warn" role="alert">{runError.message}</p>}
         {app.runs.length === 2 && (
           <div className="runs" role="group" aria-label="Chọn lượt chạy">
@@ -171,11 +211,27 @@ function File({ appId, onChange }: { appId: string; onChange: () => void }) {
             </select>
           </label>
         )}
+        {outdated && <p className="mild">Lượt này chạy trước lần nộp gần nhất nên không còn dùng để quyết định.</p>}
         {run ? <RunView key={run.id} run={run} />
           : runId ? !runError && <Skeleton label="Đang tải kết quả…" />
-          : <div className="box"><b>Chưa thẩm định</b><p>Bấm “Thẩm định bằng AI” để AI đọc hồ sơ, tra chính sách và đề xuất. Thường mất dưới nửa phút.</p></div>}
+          : <div className="box"><b>AI chưa thẩm định</b><p>{app.status === "draft" ? "AI tự chạy khi bạn nộp hồ sơ." : "Người đang xử lý hồ sơ bấm “Thẩm định bằng AI” để AI đọc hồ sơ, tra chính sách và đề xuất."}</p></div>}
       </aside>
     </article>
+  );
+}
+
+function Assign({ current, disabled, onAssign }: { current: string | null; disabled: boolean; onAssign: (sub: string) => void }) {
+  const officers = useGet<{ items: { sub: string; name: string }[] }>("/officers");
+  const [to, setTo] = useState("");
+  return (
+    <div className="assign">
+      <select aria-label="Chuyên viên" value={to} onChange={(e) => setTo(e.target.value)}>
+        <option value="">Chọn chuyên viên</option>
+        {officers.data?.items.filter((o) => o.name !== current).map((o) => <option key={o.sub} value={o.sub}>{o.name}</option>)}
+      </select>
+      <button className="btn" disabled={disabled || !to} onClick={() => onAssign(to)}>{current ? "Giao lại" : "Giao hồ sơ"}</button>
+      {officers.error && <p className="warn" role="alert">{officers.error.message}</p>}
+    </div>
   );
 }
 

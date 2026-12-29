@@ -1,6 +1,7 @@
 import time
 import uuid
 
+import httpx
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -20,7 +21,18 @@ class Keys:
         return type("K", (), {"key": KEY.public_key()})
 
 
-AUTH = CognitoAuth("ap-southeast-1", "pool", "client", "https://login.example", keys=Keys())
+class Http:
+    """Cognito giả: trả email theo người giữ token; token của "khong-email" thì lỗi mạng."""
+
+    def get(self, url, headers, timeout):
+        assert url == "https://login.example/oauth2/userInfo"
+        sub = jwt.decode(headers["Authorization"].removeprefix("Bearer "), options={"verify_signature": False})["sub"]
+        if sub == "khong-email":
+            raise httpx.ConnectError("mạng")
+        return httpx.Response(200, json={"email": f"{sub}@finco.example"}, request=httpx.Request("GET", url))
+
+
+AUTH = CognitoAuth("ap-southeast-1", "pool", "client", "https://login.example", keys=Keys(), http=Http())
 
 
 def token(sub="u1", groups=("officer",), key=KEY, **over):
@@ -90,9 +102,11 @@ def test_applications(api):
 
 
 def test_start_and_poll_run(api, repo):
+    assert api.post("/api/applications/APP-014/runs", headers=h()).status_code == 403  # chưa nhận hồ sơ
+    api.post("/api/applications/APP-014/assign", headers=h(), json={})
     r = api.post("/api/applications/APP-014/runs", headers=h())
     assert r.status_code == 202 and r.json()["created"]
-    again = api.post("/api/applications/APP-014/runs", headers=h(sub="u2")).json()
+    again = api.post("/api/applications/APP-014/runs", headers=h()).json()
     assert again["run_id"] == r.json()["run_id"] and not again["created"]
     run = repo.claim()
     repo.finish(run, status="failed", usage=Usage(1, 1, 1, 1), model="m", error_code="llm_config", error_detail="org_bimat")
@@ -126,6 +140,7 @@ def test_question_scope(api, repo):
 
 def test_queue_outage_does_not_lose_the_run(repo):
     with TestClient(create_app(repo, Queue(broken=True), AUTH)) as c:
+        c.post("/api/applications/APP-001/assign", headers=h(), json={})
         assert c.post("/api/applications/APP-001/runs", headers=h()).status_code == 202
     assert repo.claim()["app_id"] == "APP-001"
 
@@ -134,6 +149,7 @@ def test_rate_limit(repo, monkeypatch):
     monkeypatch.setenv("FINCO_RUNS_PER_HOUR", "1")
     with TestClient(create_app(repo, Queue(), AUTH)) as c:
         new_run(repo)
+        c.post("/api/applications/APP-001/assign", headers=h(), json={})
         r = c.post("/api/applications/APP-001/runs", headers=h())
         assert r.status_code == 429 and "một giờ" in r.json()["detail"]
 

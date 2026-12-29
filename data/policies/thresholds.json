@@ -1,0 +1,16 @@
+{
+  "CP-01": [
+    {"version": "v1", "from": "2024-01-01", "to": "2025-03-31", "age": [22, 60], "amount": [10000000, 800000000], "term_months": [6, 60], "max_dti_percent": 50},
+    {"version": "v2", "from": "2025-04-01", "to": null, "age": [22, 58], "amount": [10000000, 700000000], "term_months": [6, 48], "max_dti_percent": 45}
+  ],
+  "CP-02": [{"version": "v1", "from": "2024-01-01", "to": null}],
+  "CP-03": [
+    {"version": "v1", "from": "2024-01-01", "to": null, "rates": [
+      {"up_to_months": 12, "percent": 14.0}, {"up_to_months": 24, "percent": 15.5},
+      {"up_to_months": 36, "percent": 17.0}, {"up_to_months": 60, "percent": 18.5}
+    ]}
+  ],
+  "CP-04": [{"version": "v1", "from": "2024-01-01", "to": null, "officer_max": 200000000, "manager_max": 500000000}],
+  "CP-05": [{"version": "v1", "from": "2024-01-01", "to": null}],
+  "CP-06": [{"version": "v1", "from": "2024-01-01", "to": null}]
+}

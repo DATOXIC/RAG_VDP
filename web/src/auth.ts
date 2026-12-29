@@ -30,8 +30,13 @@ export async function initAuth(): Promise<void> {
   }
 }
 
+const DEV_ROLE = "finco-dev-role";
+/** Chỉ có khi chạy ở máy cá nhân (FINCO_AUTH=dev): thử giao diện của từng vai trò. */
+export const devRole = () => (config.mode === "dev" ? sessionStorage.getItem(DEV_ROLE) ?? "officer" : null);
+export const setDevRole = (role: string) => { sessionStorage.setItem(DEV_ROLE, role); location.assign("/"); };
+
 export async function getToken(): Promise<string | null> {
-  if (!manager) return null;
+  if (!manager) return `dev:${devRole()}`;
   const user = await manager.getUser();
   if (user && !user.expired) return user.access_token;
   if (user?.refresh_token) return (await manager.signinSilent().catch(() => null))?.access_token ?? null;
