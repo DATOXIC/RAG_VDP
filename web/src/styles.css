@@ -303,7 +303,13 @@ a.kpi:hover { border-color: var(--blue); }
 .msg-ai-body { min-width: 0; }
 .msg-ai-body .answer { font-size: 0.9375rem; line-height: 1.7; max-width: 44rem; }
 .ask-dock { flex: none; display: flex; justify-content: center; padding: 0.75rem 1.5rem 1.25rem; background: var(--paper); border-top: 1px solid var(--line); }
-.ask-dock .composer { width: 100%; max-width: 46rem; }
+.dock-inner { width: 100%; max-width: 46rem; display: grid; gap: 0.5rem; }
+.scope-pill { display: inline-flex; align-items: center; justify-content: space-between; gap: 0.75rem; justify-self: start; padding: 0.3125rem 0.625rem 0.3125rem 0.75rem; border: 1px solid #cbd7f6; border-radius: 99px; background: var(--blue-wash); color: var(--navy); font-size: 0.8125rem; }
+.scope-pill > span { display: inline-flex; align-items: center; gap: 0.375rem; }
+.scope-pill a { color: var(--blue); text-decoration: none; }
+.scope-pill a:hover { text-decoration: underline; }
+.scope-clear { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.125rem 0.4375rem; border: 0; border-radius: 99px; background: rgb(255 255 255 / 70%); color: var(--soft); font-size: 0.75rem; font-weight: 600; }
+.scope-clear:hover { background: #fff; color: var(--reject); }
 .composer { display: grid; border: 1px solid #cbd4e6; border-radius: 16px; background: var(--paper); box-shadow: 0 2px 10px -4px rgb(14 27 51 / 8%); transition: border-color 0.15s ease; }
 .composer:focus-within { border-color: var(--blue); box-shadow: 0 0 0 3px rgb(35 81 216 / 12%); }
 .composer textarea { width: 100%; border: 0; outline: 0; background: none; padding: 0.875rem 1rem 0.5rem; font-size: 0.9375rem; line-height: 1.55; resize: none; }

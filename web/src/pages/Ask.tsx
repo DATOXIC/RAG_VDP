@@ -1,19 +1,33 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Link, useSearchParams } from "react-router";
 import { api, isActive, useGet, useRun, type ApiError, type ChatThread, type Run } from "../api";
 import { time } from "../format";
 import { Icon, Logo } from "../icons";
 import { RunView } from "../RunView";
 
-const EXAMPLES = [
+const GENERAL_EXAMPLES = [
   "Tỷ lệ nợ trên thu nhập tối đa hiện nay là bao nhiêu?",
   "Người tự kinh doanh cần nộp những chứng từ gì?",
   "Khoản vay 300 triệu do cấp nào phê duyệt?",
 ];
 
+const APP_EXAMPLES = (id: string) => [
+  `Tóm tắt các điểm cần lưu ý của hồ sơ ${id}?`,
+  `Hồ sơ ${id} áp dụng phiên bản chính sách nào và trần DTI là bao nhiêu?`,
+  `Hồ sơ ${id} thuộc thẩm quyền cấp nào phê duyệt và vì sao?`,
+];
+
+const APP_ID_RE = /^APP-\d+$/i;
+
 export function Ask() {
+  const [params, setParams] = useSearchParams();
+  const rawApp = params.get("app")?.trim().toUpperCase() ?? "";
+  const urlAppId = APP_ID_RE.test(rawApp) ? rawApp : null;
+
   const [question, setQuestion] = useState("");
   const [threadId, setThreadId] = useState<string | null>(null);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [scopedAppId, setScopedAppId] = useState<string | null>(urlAppId);
   const [threadsVersion, setThreadsVersion] = useState(0);
   const [threadVersion, setThreadVersion] = useState(0);
   const [error, setError] = useState<ApiError | null>(null);
@@ -21,6 +35,16 @@ export function Ask() {
 
   const key = useRef<{ text: string; id: string }>(undefined);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  // Khi nhảy từ một hồ sơ cụ thể sang (/hoi?app=APP-018), bắt đầu khung chat gắn sẵn ngữ cảnh hồ sơ đó.
+  useEffect(() => {
+    if (urlAppId) {
+      setScopedAppId(urlAppId);
+      setThreadId(null);
+      setActiveRunId(null);
+      setError(null);
+    }
+  }, [urlAppId]);
 
   const threads = useGet<{ items: ChatThread[] }>("/chat/threads", threadsVersion);
   const threadData = useGet<{ thread_id: string; messages: Run[] }>(
@@ -55,11 +79,23 @@ export function Ask() {
     return merged;
   })();
 
+  // Giữ ngữ cảnh app_id của cuộc trò chuyện nếu đang xem lại một thread từng hỏi về 1 hồ sơ.
+  const threadAppId = messages.findLast((m) => m.app_id)?.app_id ?? null;
+  const activeAppId = scopedAppId ?? threadAppId;
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length, liveRun?.status, liveRun?.steps.length]);
 
   const busy = sending || isActive(liveRun?.status);
+
+  const clearScope = () => {
+    setScopedAppId(null);
+    if (params.has("app")) {
+      params.delete("app");
+      setParams(params, { replace: true });
+    }
+  };
 
   const sendText = async (raw: string) => {
     const text = raw.trim();
@@ -70,7 +106,11 @@ export function Ask() {
     try {
       const res = await api<{ run_id: string; thread_id: string }>("/questions", {
         method: "POST",
-        body: { question: text, ...(threadId ? { thread_id: threadId } : {}) },
+        body: {
+          question: text,
+          ...(threadId ? { thread_id: threadId } : {}),
+          ...(activeAppId ? { app_id: activeAppId } : {}),
+        },
         key: key.current.id,
       });
       key.current = undefined;
@@ -95,14 +135,18 @@ export function Ask() {
     setThreadId(null);
     setActiveRunId(null);
     setError(null);
+    clearScope();
   };
 
   const selectThread = (id: string) => {
     setThreadId(id);
     setActiveRunId(null);
     setError(null);
+    clearScope();
     setThreadVersion((v) => v + 1);
   };
+
+  const examples = activeAppId ? APP_EXAMPLES(activeAppId) : GENERAL_EXAMPLES;
 
   return (
     <div className="ask">
@@ -112,15 +156,17 @@ export function Ask() {
             {messages.length === 0 && !threadId && (
               <>
                 <header className="ask-intro">
-                  <h1>Hỏi chính sách tín dụng</h1>
+                  <h1>{activeAppId ? `Hỏi AI về hồ sơ ${activeAppId}` : "Hỏi chính sách tín dụng"}</h1>
                   <p className="soft">
-                    Hỏi nối tiếp nhiều lượt như trò chuyện bình thường. Ghi mã hồ sơ (vd: APP-003) nếu muốn hỏi về một hồ sơ cụ thể.
+                    {activeAppId
+                      ? `Ngữ cảnh đã được gắn sẵn với hồ sơ ${activeAppId}. Bạn có thể đặt câu hỏi trực tiếp mà không cần gõ lại mã hồ sơ.`
+                      : "Hỏi nối tiếp nhiều lượt như trò chuyện bình thường. Ghi mã hồ sơ (vd: APP-003) nếu muốn hỏi về một hồ sơ cụ thể."}
                   </p>
                 </header>
                 <div className="ask-suggest">
                   <span className="soft">Gợi ý nhanh</span>
                   <ul className="examples">
-                    {EXAMPLES.map((x) => (
+                    {examples.map((x) => (
                       <li key={x}>
                         <button type="button" className="suggest-card" onClick={() => void sendText(x)} disabled={busy}>
                           <span>{x}</span>
@@ -159,29 +205,50 @@ export function Ask() {
         </div>
 
         <div className="ask-dock">
-          <form className="composer" onSubmit={submit}>
-            <label htmlFor="q" className="sr-only">Câu hỏi của bạn</label>
-            <textarea
-              id="q"
-              rows={2}
-              maxLength={1000}
-              value={question}
-              placeholder={threadId ? "Hỏi tiếp trong cuộc trò chuyện này…" : "Đặt câu hỏi về chính sách tín dụng, lãi suất, chứng từ…"}
-              onChange={(e) => setQuestion(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void sendText(question);
+          <div className="dock-inner">
+            {activeAppId && (
+              <div className="scope-pill" role="status">
+                <span>
+                  <Icon name="folder" size={14} stroke={2} />
+                  Đang gắn ngữ cảnh: <Link to={`/ho-so/${activeAppId}`}><b>{activeAppId}</b></Link>
+                </span>
+                {scopedAppId && (
+                  <button type="button" className="scope-clear" onClick={clearScope} aria-label="Gỡ ngữ cảnh hồ sơ">
+                    <Icon name="reject" size={13} stroke={2.4} />Gỡ
+                  </button>
+                )}
+              </div>
+            )}
+            <form className="composer" onSubmit={submit}>
+              <label htmlFor="q" className="sr-only">Câu hỏi của bạn</label>
+              <textarea
+                id="q"
+                rows={2}
+                maxLength={1000}
+                value={question}
+                placeholder={
+                  activeAppId
+                    ? `Hỏi bất kỳ điều gì về hồ sơ ${activeAppId}…`
+                    : threadId
+                      ? "Hỏi tiếp trong cuộc trò chuyện này…"
+                      : "Đặt câu hỏi về chính sách tín dụng, lãi suất, chứng từ…"
                 }
-              }}
-            />
-            <div className="composer-bar">
-              <span className="soft">Không nhập họ tên hay số giấy tờ khách · Enter để gửi</span>
-              <button className="btn composer-send" disabled={busy || question.trim().length < 3}>
-                {sending ? "Đang gửi…" : isActive(liveRun?.status) ? "Đang trả lời…" : "Gửi"}
-              </button>
-            </div>
-          </form>
+                onChange={(e) => setQuestion(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    void sendText(question);
+                  }
+                }}
+              />
+              <div className="composer-bar">
+                <span className="soft">Không nhập họ tên hay số giấy tờ khách · Enter để gửi</span>
+                <button className="btn composer-send" disabled={busy || question.trim().length < 3}>
+                  {sending ? "Đang gửi…" : isActive(liveRun?.status) ? "Đang trả lời…" : "Gửi"}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       </main>
 

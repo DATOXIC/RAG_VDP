@@ -152,6 +152,9 @@ function File({ appId, view, onChange }: { appId: string; view: string; onChange
                 <Icon name="rerun" stroke={2.2} />{busy ? "AI đang thẩm định…" : app.runs.length ? "Chạy lại AI" : "Thẩm định bằng AI"}
               </button>
             )}
+            <Link className="btn ghost" to={`/hoi?app=${encodeURIComponent(app.app_id)}`}>
+              <Icon name="chat" size={16} stroke={2} />Hỏi AI về hồ sơ này
+            </Link>
           </div>
         </div>
         <dl className="figs">
