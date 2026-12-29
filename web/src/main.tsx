@@ -14,6 +14,7 @@ import { Applications } from "./pages/Applications";
 import { Ask } from "./pages/Ask";
 import { Board } from "./pages/Board";
 import { Policies } from "./pages/Policies";
+import { Profile } from "./pages/Profile";
 import { AccessLog, Accounts } from "./pages/Staff";
 
 const root = createRoot(document.getElementById("root")!);
@@ -41,7 +42,7 @@ function App({ role }: { role: Role }) {
           {role !== "admin" && <Item to="/hoi" icon="chat">Hỏi chính sách</Item>}
           <Item to="/chinh-sach" icon="file">Chính sách</Item>
           <div className="nav-end">
-            <span className="nav-role">{ROLE[role]}</span>
+            <Item to="/ca-nhan" icon="person">{ROLE[role]}</Item>
             {dev && <select aria-label="Vai trò thử nghiệm" value={dev} onChange={(e) => setDevRole(e.target.value)}>{Object.entries(ROLE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}
             <button className="nav out" onClick={() => void signOut()}><Icon name="logout" size={22} stroke={1.8} />Đăng xuất</button>
           </div>
@@ -54,6 +55,7 @@ function App({ role }: { role: Role }) {
           {role !== "admin" && <Route path="/hoi" element={<Ask />} />}
           <Route path="/chinh-sach" element={<Policies />} />
           <Route path="/chinh-sach/:docId/:version" element={<Policies />} />
+          <Route path="/ca-nhan" element={<Profile />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </div>

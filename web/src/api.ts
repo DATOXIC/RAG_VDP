@@ -7,7 +7,15 @@ export type Role = "officer" | "manager" | "council" | "compliance" | "admin";
 export type Status = "draft" | "officer_review" | "need_info" | "manager_review" | "council_review" | "approved" | "rejected";
 export type RunStatus = "queued" | "running" | "succeeded" | "failed";
 
-export type Me = { username: string; role: Role };
+export type Me = {
+  sub?: string;
+  username: string;
+  role: Role;
+  email?: string | null;
+  created_at?: string | null;
+  last_seen_at?: string | null;
+  stats?: { assigned_apps: number; decisions_made: number; ai_runs: number; questions_asked: number };
+};
 export type ApplicationRow = {
   app_id: string; applicant_name: string; amount: number; term_months: number; income_type: string;
   submitted_date: string; status: Status; assignee: string | null; run_id: string | null; run_status: RunStatus | null; decision: Decision | null;

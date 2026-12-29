@@ -235,7 +235,8 @@ def create_app(repo: Optional[Repo] = None, queue: Any = None, auth: Any = None,
     # ---------------------------------------------------------------- cần đăng nhập
     @app.get("/api/me")
     def me(user: CurrentUser):
-        return {"username": user.username, "role": user.role}
+        extra = repo.get_profile(user.sub) if hasattr(repo, "get_profile") else {}
+        return {"sub": user.sub, "username": user.username, "role": user.role, **extra}
 
     @app.get("/api/board")
     def board(user: Reviewer):

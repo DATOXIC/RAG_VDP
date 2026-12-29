@@ -104,6 +104,27 @@ class Repo:
         with self.pool.connection() as c:
             c.execute("UPDATE users SET email = %s WHERE sub = %s", (email, sub))
 
+    def get_profile(self, sub: str) -> dict[str, Any]:
+        """Thông tin hồ sơ cá nhân và thống kê hoạt động của người dùng đang đăng nhập."""
+        with self.pool.connection() as c:
+            u = c.execute("SELECT email, created_at, last_seen_at FROM users WHERE sub = %s", (sub,)).fetchone()
+            stats = c.execute(
+                """
+                SELECT
+                    (SELECT count(*)::int FROM applications WHERE assigned_to = %(sub)s) AS assigned_apps,
+                    (SELECT count(*)::int FROM decisions WHERE decided_by = %(sub)s) AS decisions_made,
+                    (SELECT count(*)::int FROM runs WHERE requested_by = %(sub)s AND kind = 'underwrite') AS ai_runs,
+                    (SELECT count(*)::int FROM runs WHERE requested_by = %(sub)s AND kind = 'question') AS questions_asked
+                """,
+                {"sub": sub},
+            ).fetchone()
+        return {
+            "email": u["email"] if u else None,
+            "created_at": u["created_at"] if u else None,
+            "last_seen_at": u["last_seen_at"] if u else None,
+            "stats": stats,
+        }
+
     def list_users(self, role: Optional[str] = None) -> list[dict]:
         with self.pool.connection() as c:
             return c.execute("SELECT sub, coalesce(email, username) AS name, role, created_at, last_seen_at FROM users "
