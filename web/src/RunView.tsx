@@ -95,15 +95,18 @@ export function RunView({ run }: { run: Run }) {
       {run.status === "succeeded" && run.answer && !rec && <Text>{run.answer}</Text>}
 
       {(run.steps.length > 0 || run.status === "running") && (
-        <div>
-          <h2>{run.kind === "question" ? "AI đã tra cứu" : "Các bước AI đã làm"}</h2>
+        <details className="steps-fold" open={run.status === "running"}>
+          <summary>
+            <span>{run.kind === "question" ? "Nguồn & các bước AI đã tra cứu" : "Các bước AI đã thực hiện"}</span>
+            <span className="soft">{run.status === "running" ? "Đang chạy…" : `${run.steps.length} bước`}</span>
+          </summary>
           <ol className="steps">
             {run.steps.map((s) => <StepItem key={s.seq} step={s} />)}
             {run.status === "running" && (
               <li className="step"><div className="step-now"><span className="dot"><span className="spin" /></span><span>Đang làm bước tiếp theo</span></div></li>
             )}
           </ol>
-        </div>
+        </details>
       )}
       {rec && run.answer && <details className="more"><summary>Phần giải thích đầy đủ của AI</summary><Text>{run.answer}</Text></details>}
     </div>
