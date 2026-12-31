@@ -51,7 +51,7 @@ export async function signIn(): Promise<void> {
 }
 
 export async function signOut(): Promise<void> {
-  if (config.mode !== "cognito") return;
+  if (config.mode !== "cognito") { location.assign("/gate"); return; }
   await manager?.removeUser();
   const q = new URLSearchParams({ client_id: config.client_id, logout_uri: location.origin + "/" });
   location.assign(`${config.domain}/logout?${q}`);
