@@ -1,7 +1,3 @@
-import "@fontsource/ibm-plex-sans/400.css";
-import "@fontsource/ibm-plex-sans/500.css";
-import "@fontsource/ibm-plex-sans/600.css";
-import "@fontsource/ibm-plex-sans/700.css";
 import "./styles.css";
 import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -37,20 +33,44 @@ function App({ role }: { role: Role }) {
           element={
             <div className="app">
               <nav className="rail" aria-label="Điều hướng chính">
-                <span className="logo">
-                  <Logo />
-                  <span className="logo-text">
-                    <b>FinCo</b>
-                    <span>Credit Desk</span>
+                <div className="rail-brand">
+                  <span className="logo">
+                    <Logo />
+                    <span className="logo-text">
+                      <b>FinCo</b>
+                      <span>Credit Desk</span>
+                    </span>
                   </span>
-                </span>
-                <div className="nav-group">
-                  {reviews && <><Item to="/" icon="overview">Việc cần làm</Item><Item to="/ho-so" icon="folder">Hồ sơ</Item></>}
-                  {role === "compliance" && <Item to="/" icon="list">Nhật ký</Item>}
-                  {role === "admin" && <Item to="/" icon="person">Tài khoản</Item>}
-                  {role !== "admin" && <Item to="/hoi" icon="chat">Hỏi chính sách</Item>}
-                  <Item to="/chinh-sach" icon="file">Chính sách</Item>
                 </div>
+
+                <div className="nav-section">
+                  <span className="nav-kicker">Nghiệp vụ</span>
+                  <div className="nav-group">
+                    {reviews && <><Item to="/" icon="overview">Việc cần làm</Item><Item to="/ho-so" icon="folder">Hồ sơ</Item></>}
+                    {role === "compliance" && <Item to="/" icon="list">Nhật ký</Item>}
+                    {role === "admin" && <Item to="/" icon="person">Tài khoản</Item>}
+                  </div>
+                </div>
+
+                <div className="nav-section">
+                  <span className="nav-kicker">Tri thức &amp; Quy định</span>
+                  <div className="nav-group">
+                    {role !== "admin" && <Item to="/hoi" icon="chat">Hỏi chính sách</Item>}
+                    <Item to="/chinh-sach" icon="file">Chính sách</Item>
+                  </div>
+                </div>
+
+                {role !== "admin" && (
+                  <div className="rail-card">
+                    <div className="rail-card-top">
+                      <Icon name="sparkles" size={15} />
+                      <span>AI Policy Copilot</span>
+                    </div>
+                    <p>Tra cứu điều khoản &amp; đối chiếu hồ sơ theo thời gian thực.</p>
+                    <NavLink to="/hoi" className="rail-card-btn">Hỏi AI ngay</NavLink>
+                  </div>
+                )}
+
                 <div className="nav-end">
                   <Item to="/ca-nhan" icon="person">{ROLE[role]}</Item>
                   {dev && <select aria-label="Vai trò thử nghiệm" value={dev} onChange={(e) => setDevRole(e.target.value)}>{Object.entries(ROLE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}
