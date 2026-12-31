@@ -1,3 +1,7 @@
+import "@fontsource/source-serif-4/400.css";
+import "@fontsource/source-serif-4/500.css";
+import "@fontsource/source-serif-4/600.css";
+import "@fontsource/source-serif-4/700.css";
 import "./styles.css";
 import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -59,17 +63,6 @@ function App({ role }: { role: Role }) {
                     <Item to="/chinh-sach" icon="file">Chính sách</Item>
                   </div>
                 </div>
-
-                {role !== "admin" && (
-                  <div className="rail-card">
-                    <div className="rail-card-top">
-                      <Icon name="sparkles" size={15} />
-                      <span>AI Policy Copilot</span>
-                    </div>
-                    <p>Tra cứu điều khoản &amp; đối chiếu hồ sơ theo thời gian thực.</p>
-                    <NavLink to="/hoi" className="rail-card-btn">Hỏi AI ngay</NavLink>
-                  </div>
-                )}
 
                 <div className="nav-end">
                   <Item to="/ca-nhan" icon="person">{ROLE[role]}</Item>
