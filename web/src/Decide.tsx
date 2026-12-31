@@ -11,30 +11,43 @@ export function Check({ app }: { app: Application }) {
   if (!rule) return <div className="warn"><b>Không kiểm tra được theo chính sách</b><p>Không có chính sách nào hiệu lực vào ngày nộp hồ sơ này.</p></div>;
   if (check === "match" && ai) {
     return (
-      <section className="compare">
-        <div className="rule-compact">
+      <section className="guardrail is-match">
+        <div className="guardrail-head">
           <span className={`dot ${rule.decision}`}><Icon name="approve" size={14} stroke={3.2} /></span>
-          <div>
-            <b>Khớp chính sách: {DECISION[rule.decision]}</b>
-            <p className="soft">{rule.summary}</p>
-          </div>
+          <b>Khớp chính sách & AI: {DECISION[rule.decision]}</b>
         </div>
+        <p className="soft">{rule.summary}</p>
       </section>
     );
   }
   return (
-    <section className="compare">
-      <h2>{app.status === "draft" ? "Nếu nộp bây giờ" : "Kiểm tra theo chính sách"}</h2>
-      <div className={`rule ${rule.decision}`}>
-        <span className="dot"><Icon name={rule.decision} size={14} stroke={3.2} /></span>
-        <div><b>{DECISION[rule.decision]}</b><p>{rule.summary}</p><p className="soft">Căn cứ {rule.cited_docs.join(", ")}</p></div>
+    <section className={`guardrail ${check === "decision" ? "is-alert" : ""}`}>
+      <div className="guardrail-top">
+        <h2>{app.status === "draft" ? "Nếu nộp bây giờ" : "Đối chiếu chính sách"}</h2>
+        {ai && <span className={`guardrail-pill ${check === "decision" ? "reject" : "need_info"}`}>
+          {check === "decision" ? "Lệch quyết định" : "Khác mã lý do"}
+        </span>}
+      </div>
+      <div className={ai ? "guardrail-grid" : "guardrail-single"}>
+        <div className={`guardrail-col ${rule.decision}`}>
+          <span className="guardrail-kicker">Luật chính sách</span>
+          <div className="guardrail-verdict"><span className="dot"><Icon name={rule.decision} size={13} stroke={3.2} /></span><b>{DECISION[rule.decision]}</b></div>
+          <p>{rule.summary}</p>
+          <p className="soft">Căn cứ {rule.cited_docs.join(", ")}</p>
+        </div>
+        {ai && (
+          <div className={`guardrail-col ${ai.decision}`}>
+            <span className="guardrail-kicker">Đề xuất AI</span>
+            <div className="guardrail-verdict"><span className="dot"><Icon name={ai.decision} size={13} stroke={3.2} /></span><b>{DECISION[ai.decision]}</b></div>
+            <p>{reasons(ai.reason_codes)}</p>
+          </div>
+        )}
       </div>
       {check === "decision" && ai && (
-        <div className="warn" role="alert"><b>AI đề xuất khác: {DECISION[ai.decision]}</b>
-          <p>AI nêu lý do: {reasons(ai.reason_codes)}. Đối chiếu hồ sơ trước khi quyết định; bạn sẽ phải ghi lý do.</p></div>
+        <p className="guardrail-note warn-text" role="alert">AI và luật chính sách đang khác nhau — nếu chọn khác luật, bạn cần nhập lý do.</p>
       )}
       {check === "codes" && ai && (
-        <div className="mild"><b>AI cùng kết quả nhưng khác lý do</b><p>AI nêu: {reasons(ai.reason_codes)}. Hệ thống dùng lý do theo chính sách.</p></div>
+        <p className="guardrail-note soft">Cùng kết quả nhưng khác mã lý do; hệ thống ưu tiên mã theo chính sách.</p>
       )}
     </section>
   );
