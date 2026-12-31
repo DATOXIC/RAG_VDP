@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, isActive, useGet, useRun, type ApiError, type Application, type ApplicationRow, type Figures, type Role } from "../api";
+import { CopilotDrawer } from "../CopilotDrawer";
 import { Check, DecisionForm, History } from "../Decide";
 import { Documents } from "../Documents";
 import { STATUS, VIEW, VIEWS, day, initials, percent, time, vnd } from "../format";
@@ -33,9 +34,25 @@ export function Applications({ role, creating }: { role: Role; creating?: boolea
           {role === "officer" && <Link className="chip create-btn" to="/ho-so/moi"><Icon name="plus" size={14} stroke={2.4} />Tạo mới</Link>}
         </div>
         <div className="queue-tools">
-          <select aria-label="Lọc theo trạng thái" value={view} onChange={(e) => setParams({ view: e.target.value }, { replace: true })}>
-            {views.map((v) => <option key={v} value={v}>{VIEW[v]}</option>)}
-          </select>
+          <div className="queue-tabs" role="tablist" aria-label="Nhóm hồ sơ nhanh">
+            {views.slice(0, 3).map((v) => (
+              <button
+                key={v}
+                type="button"
+                role="tab"
+                aria-selected={view === v}
+                className={view === v ? "qtab active" : "qtab"}
+                onClick={() => setParams({ view: v }, { replace: true })}
+              >
+                {VIEW[v]}
+              </button>
+            ))}
+          </div>
+          {views.length > 3 && (
+            <select aria-label="Lọc theo trạng thái" value={view} onChange={(e) => setParams({ view: e.target.value }, { replace: true })}>
+              {views.map((v) => <option key={v} value={v}>{VIEW[v]}</option>)}
+            </select>
+          )}
         </div>
         <label className="find">
           <Icon name="search" />
@@ -76,6 +93,7 @@ function File({ appId, view, onChange }: { appId: string; view: string; onChange
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [copilotOpen, setCopilotOpen] = useState(false);
   const app = file.data;
   const runId = picked ?? app?.runs[0]?.id ?? null;
   const { run, error: runError } = useRun(runId);
@@ -152,9 +170,9 @@ function File({ appId, view, onChange }: { appId: string; view: string; onChange
                 <Icon name="rerun" stroke={2.2} />{busy ? "AI đang thẩm định…" : app.runs.length ? "Chạy lại AI" : "Thẩm định bằng AI"}
               </button>
             )}
-            <Link className="btn ghost" to={`/hoi?app=${encodeURIComponent(app.app_id)}`}>
-              <Icon name="chat" size={16} stroke={2} />Hỏi AI về hồ sơ này
-            </Link>
+            <button type="button" className="btn ghost copilot-btn" onClick={() => setCopilotOpen(true)}>
+              <Icon name="sparkles" size={16} stroke={2} />Hỏi AI về hồ sơ này
+            </button>
           </div>
         </div>
         <dl className="figs">
@@ -220,6 +238,7 @@ function File({ appId, view, onChange }: { appId: string; view: string; onChange
           : runId ? !runError && <Skeleton label="Đang tải kết quả…" />
           : <div className="box"><b>AI chưa thẩm định</b><p>{app.status === "draft" ? "AI tự chạy khi bạn nộp hồ sơ." : "Người đang xử lý hồ sơ bấm “Thẩm định bằng AI” để AI đọc hồ sơ, tra chính sách và đề xuất."}</p></div>}
       </aside>
+      {copilotOpen && <CopilotDrawer appId={app.app_id} applicantName={app.applicant_name} onClose={() => setCopilotOpen(false)} />}
     </article>
   );
 }

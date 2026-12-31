@@ -22,7 +22,7 @@ const root = createRoot(document.getElementById("root")!);
 const show = (node: ReactNode) => root.render(<StrictMode>{node}</StrictMode>);
 
 const Item = ({ to, icon, children }: { to: string; icon: IconName; children: ReactNode }) => (
-  <NavLink to={to} end={to === "/"} className="nav"><Icon name={icon} size={22} stroke={1.8} />{children}</NavLink>
+  <NavLink to={to} end={to === "/"} className="nav"><Icon name={icon} size={18} stroke={1.8} /><span>{children}</span></NavLink>
 );
 
 function App({ role }: { role: Role }) {
@@ -37,16 +37,24 @@ function App({ role }: { role: Role }) {
           element={
             <div className="app">
               <nav className="rail" aria-label="Điều hướng chính">
-                <span className="logo"><Logo />FinCo</span>
-                {reviews && <><Item to="/" icon="overview">Việc cần làm</Item><Item to="/ho-so" icon="folder">Hồ sơ</Item></>}
-                {role === "compliance" && <Item to="/" icon="list">Nhật ký</Item>}
-                {role === "admin" && <Item to="/" icon="person">Tài khoản</Item>}
-                {role !== "admin" && <Item to="/hoi" icon="chat">Hỏi chính sách</Item>}
-                <Item to="/chinh-sach" icon="file">Chính sách</Item>
+                <span className="logo">
+                  <Logo />
+                  <span className="logo-text">
+                    <b>FinCo</b>
+                    <span>Credit Desk</span>
+                  </span>
+                </span>
+                <div className="nav-group">
+                  {reviews && <><Item to="/" icon="overview">Việc cần làm</Item><Item to="/ho-so" icon="folder">Hồ sơ</Item></>}
+                  {role === "compliance" && <Item to="/" icon="list">Nhật ký</Item>}
+                  {role === "admin" && <Item to="/" icon="person">Tài khoản</Item>}
+                  {role !== "admin" && <Item to="/hoi" icon="chat">Hỏi chính sách</Item>}
+                  <Item to="/chinh-sach" icon="file">Chính sách</Item>
+                </div>
                 <div className="nav-end">
                   <Item to="/ca-nhan" icon="person">{ROLE[role]}</Item>
                   {dev && <select aria-label="Vai trò thử nghiệm" value={dev} onChange={(e) => setDevRole(e.target.value)}>{Object.entries(ROLE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}
-                  <button className="nav out" onClick={() => void signOut()}><Icon name="logout" size={22} stroke={1.8} />Đăng xuất</button>
+                  <button className="nav out" onClick={() => void signOut()}><Icon name="logout" size={18} stroke={1.8} /><span>Đăng xuất</span></button>
                 </div>
               </nav>
               <Routes>

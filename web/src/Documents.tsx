@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { api, type ApiError, type Application } from "./api";
+import { useEffect, useState } from "react";
+import { api, type ApiError, type Application, type DocumentFile } from "./api";
 import { DOC, REQUIRED, fileSize, time } from "./format";
 import { Icon } from "./icons";
 
@@ -10,7 +10,15 @@ const KIND: Record<string, string> = { "application/pdf": "PDF", "image/jpeg": "
 export function Documents({ app, disabled, onChange }: { app: Application; disabled: boolean; onChange: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ code: string; url: string; file: DocumentFile } | null>(null);
   const edit = app.actions.edit;
+
+  useEffect(() => {
+    if (!preview) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setPreview(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [preview]);
 
   const act = async (code: string, work: () => Promise<unknown>, changes = true) => {
     setBusy(code);
@@ -42,6 +50,12 @@ export function Documents({ app, disabled, onChange }: { app: Application; disab
       }
     }, false);
   };
+  const viewInline = (file: DocumentFile) => {
+    void act(file.code, async () => {
+      const { url } = await api<{ url: string }>(path(file.code));
+      setPreview({ code: file.code, url, file });
+    }, false);
+  };
 
   return (
     <>
@@ -58,7 +72,8 @@ export function Documents({ app, disabled, onChange }: { app: Application; disab
                 : <span className="lack"><Icon name="need_info" size={13} stroke={3.5} />Còn thiếu</span>}
               {(file || edit) && (
                 <span className="doc-acts">
-                  {file && <button className="chip" disabled={waiting} onClick={() => open(code)}>Mở tệp</button>}
+                  {file && <button type="button" className="chip" disabled={waiting} onClick={() => viewInline(file)}><Icon name="eye" size={14} />Xem nhanh</button>}
+                  {file && <button type="button" className="chip" disabled={waiting} onClick={() => open(code)} title="Mở ở tab mới"><Icon name="external" size={14} /></button>}
                   {edit && (
                     <label className="chip" aria-disabled={waiting || disabled}>
                       {waiting ? "Đang xử lý…" : file ? "Thay" : "Tải lên"}
@@ -66,7 +81,7 @@ export function Documents({ app, disabled, onChange }: { app: Application; disab
                         onChange={(e) => { upload(code, e.target.files?.[0]); e.target.value = ""; }} />
                     </label>
                   )}
-                  {edit && file && <button className="chip" disabled={waiting || disabled} onClick={() => void act(code, () => api(path(code), { method: "DELETE" }))}>Gỡ</button>}
+                  {edit && file && <button type="button" className="chip" disabled={waiting || disabled} onClick={() => void act(code, () => api(path(code), { method: "DELETE" }))}>Gỡ</button>}
                 </span>
               )}
             </li>
@@ -74,6 +89,28 @@ export function Documents({ app, disabled, onChange }: { app: Application; disab
         })}
       </ul>
       {error && <p className="warn" role="alert">{error}</p>}
+
+      {preview && (
+        <div className="preview-backdrop" onClick={(e) => { if (e.target === e.currentTarget) setPreview(null); }}>
+          <div className="preview-modal" role="dialog" aria-modal="true" aria-label={`Xem chứng từ ${DOC[preview.code] ?? preview.code}`}>
+            <header className="preview-head">
+              <div>
+                <h3>{DOC[preview.code] ?? preview.code}</h3>
+                <span className="soft">{KIND[preview.file.content_type]} · {fileSize(preview.file.size)} · Tải lúc {time(preview.file.uploaded_at)}</span>
+              </div>
+              <div className="drawer-acts">
+                <a className="chip" href={preview.url} target="_blank" rel="noopener noreferrer"><Icon name="external" size={14} />Mở tab mới</a>
+                <button type="button" className="icon-btn" onClick={() => setPreview(null)} aria-label="Đóng xem trước"><Icon name="close" size={18} /></button>
+              </div>
+            </header>
+            <div className="preview-body">
+              {preview.file.content_type === "application/pdf"
+                ? <iframe src={preview.url} title={DOC[preview.code] ?? preview.code} />
+                : <img src={preview.url} alt={DOC[preview.code] ?? preview.code} />}
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
