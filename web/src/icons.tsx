@@ -3,41 +3,41 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowUpRight,
+  BookOpenCheck,
+  Bot,
+  BriefcaseBusiness,
   Check,
   ExternalLink,
   Eye,
-  FileText,
-  FolderKanban,
-  LayoutDashboard,
-  ListChecks,
+  Landmark,
+  LayoutGrid,
   LogOut,
-  MessageSquareText,
   Minus,
-  Pencil,
+  PencilLine,
   Plus,
+  RefreshCw,
   RotateCcw,
-  RotateCw,
+  ScrollText,
   Search,
   Sparkles,
-  User,
-  Wallet,
+  UserRound,
   X,
   type LucideIcon,
 } from "lucide-react";
 
 const ICONS: Record<string, LucideIcon> = {
-  overview: LayoutDashboard,
-  folder: FolderKanban,
-  chat: MessageSquareText,
-  list: ListChecks,
+  overview: LayoutGrid,
+  folder: BriefcaseBusiness,
+  chat: Bot,
+  list: ScrollText,
   logout: LogOut,
   search: Search,
-  rerun: RotateCw,
+  rerun: RefreshCw,
   back: ArrowLeft,
-  money: Wallet,
-  person: User,
-  file: FileText,
-  pencil: Pencil,
+  money: Landmark,
+  person: UserRound,
+  file: BookOpenCheck,
+  pencil: PencilLine,
   approve: Check,
   reject: X,
   escalate: ArrowUpRight,
@@ -54,8 +54,8 @@ const ICONS: Record<string, LucideIcon> = {
 
 export type IconName = keyof typeof ICONS;
 
-export const Icon = ({ name, size = 18, stroke = 1.85 }: { name: IconName; size?: number; stroke?: number }) => {
-  const Cmp = ICONS[name] ?? FileText;
+export const Icon = ({ name, size = 17, stroke = 1.75 }: { name: IconName; size?: number; stroke?: number }) => {
+  const Cmp = ICONS[name] ?? BookOpenCheck;
   return <Cmp size={size} strokeWidth={stroke} aria-hidden="true" />;
 };
 
@@ -63,11 +63,12 @@ export const Logo = () => (
   <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true" className="shrink-0">
     <defs>
       <linearGradient id="finco-g" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stopColor="#2dd4bf" />
-        <stop offset="100%" stopColor="#2563eb" />
+        <stop offset="0%" stopColor="#0f172a" />
+        <stop offset="100%" stopColor="#1d4ed8" />
       </linearGradient>
     </defs>
     <rect width="32" height="32" rx="9" fill="url(#finco-g)" />
-    <path d="M10 23V9h12M10 16h9" fill="none" stroke="#ffffff" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M10.5 22.5V9.5h11M10.5 16h8.5" fill="none" stroke="#ffffff" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+    <circle cx="22.5" cy="22" r="2.2" fill="#2dd4bf" />
   </svg>
 );
